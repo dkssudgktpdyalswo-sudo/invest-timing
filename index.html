@@ -720,8 +720,21 @@ async function loadDaily(it) {
 }
 const done = d => d.partial ? d.raw.slice(0, -1) : d.raw;
 
+/* 같은 코드를 다른 회사가 다시 쓰는 경우가 있어서, 오래 거래가 끊긴 구간이 있으면 그 뒤만 씀 */
+function trimGap(b, coin) {
+  const lim = coin ? 10 : 45; let k = 0;
+  for (let i = 1; i < b.length; i++) if ((Date.parse(b[i].d) - Date.parse(b[i - 1].d)) / 864e5 > lim) k = i;
+  return { bars: k ? b.slice(k) : b, gap: k ? { from: b[k - 1].d, to: b[k].d } : null };
+}
+const LEV = /(\b[2-5]x\b|\b[2-5]X\b|leveraged|inverse|ultra|bull |bear |daily target|-1x|short)/i;
+async function loadName(it) {
+  if (it.src !== 'us' || !S.key) return;
+  const nm = LS.get('names', {}); if (nm[it.id]) return;
+  try { const j = await td('quote?symbol=' + encodeURIComponent(it.sym), 1); if (j && j.name) { nm[it.id] = { name: j.name, ex: j.exchange || '', t: j.type || '' }; LS.set('names', nm); } } catch (e) {}
+}
+function infoOf(it) { return (LS.get('names', {}) || {})[it.id] || null; }
 function analyze(it, d) {
-  const bars = done(d);
+  const tg = trimGap(done(d), isCoin(it)), bars = tg.bars;
   const mkD = it.src === 'csv' ? null : MK[it.src];
   const mk = mkD ? Core.align(bars, done(mkD)) : null;
   const coin = it.src === 'upbit' || it.src === 'binance', stock = !coin;
@@ -746,7 +759,7 @@ function analyze(it, d) {
   const full = r.error || !opt.risk ? null : Core.backtest(bars, sk, cost, mk, Object.assign({}, opt, { risk: 0 }));
   const st = r.error ? { key: 'err', label: '기록 부족' } : Core.status(r, bars, mk);
   const lastRaw = d.raw[d.raw.length - 1], prev = bars[bars.length - 2];
-  return { bars, mk, res, sk, auto: it.strat === 'auto', r, st, fs, dates, ea, eff, opt, full, acc, close: bars[bars.length - 1].c, lastD: bars[bars.length - 1].d, last: lastRaw, prevC: d.partial ? bars[bars.length - 1].c : (prev ? prev.c : null), at: d.at, mkName: mkD && it.src !== 'csv' ? MKT[it.src].name : null };
+  return { gap: tg.gap, bars, mk, res, sk, auto: it.strat === 'auto', r, st, fs, dates, ea, eff, opt, full, acc, close: bars[bars.length - 1].c, lastD: bars[bars.length - 1].d, last: lastRaw, prevC: d.partial ? bars[bars.length - 1].c : (prev ? prev.c : null), at: d.at, mkName: mkD && it.src !== 'csv' ? MKT[it.src].name : null };
 }
 function priceOf(it, a) { const L = LIVE[it.id]; if (L && L.t > Date.now() - 36e5 * 6) return L.p; return a.last ? a.last.c : a.close; }
 
@@ -821,6 +834,7 @@ async function refresh(force) {
     const ups = S.list.filter(x => x.src === 'upbit');
     const order = S.list.filter(x => x.src !== 'upbit').concat(S.list.filter(x => x.src === 'upbit'));
     let built = false;
+    for (const it of order.filter(x => x.src === 'us')) await loadName(it);
     for (const it of order) {
       if (it.src === 'upbit' && !built) {
         built = true; buildModel(); renderList(); renderDetail();
@@ -857,7 +871,7 @@ function ctxFor(it, bars) {
 function Hb(it) { return Math.max(3, Math.round(S.hz.w * (isCoin(it) ? 7 : 5))); }
 function buildModel() {
   const items = [];
-  S.list.forEach(it => { const a = R[it.id]; if (!a || !a.bars || a.bars.length < 300) return; const off = Math.max(0, a.bars.length - 2600), b = a.bars.slice(off), cx = ctxFor(it, a.bars); ['mk', 'mkPos', 'fear', 'kimchi'].forEach(k => { if (cx[k]) cx[k] = cx[k].slice(off); }); items.push({ id: it.id, b, H: Hb(it), ctx: cx }); });
+  S.list.forEach(it => { const a = R[it.id]; if (!a || !a.bars || a.bars.length < 250) return; const off = Math.max(0, a.bars.length - 2600), b = a.bars.slice(off), cx = ctxFor(it, a.bars); ['mk', 'mkPos', 'fear', 'kimchi'].forEach(k => { if (cx[k]) cx[k] = cx[k].slice(off); }); items.push({ id: it.id, b, H: Hb(it), ctx: cx }); });
   try { MODEL = items.length ? Model.build(items) : { ok: false, why: '가격 기록을 받는 중이에요.' }; } catch (e) { MODEL = { ok: false, why: '점수를 계산하지 못했어요: ' + e.message }; }
 }
 function scoreAlerts() {
@@ -934,8 +948,11 @@ function renderList() {
       const p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, m = MODEL && MODEL.ok && MODEL.per[it.id];
       sub = esc(money(p, it.src)) + ' <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span>';
       if (m) { const dr = direction(it, a, m); right = '<span class="scb"><b class="' + scCls(m.score) + '">' + m.score + '</b><small>점수</small></span>'; one = '<span class="one">' + hzText(S.hz.w) + ' 뒤 오를 확률 <b>' + Math.round(m.p * 100) + '%</b> <span class="small">(평소 ' + Math.round(m.base * 100) + '%)</span> · ' + dr.lab + '</span>'; }
+      else if (a.bars.length < 250) { right = '<span class="pill">기록 부족</span>'; one = '<span class="one small">가격 기록이 ' + a.bars.length + '일치뿐이라 점수를 내기 어려워요. 250일 이상 쌓이면 계산해요.</span>'; }
       else { right = '<span class="pill">계산 중</span>'; one = '<span class="one small">' + esc(MODEL && MODEL.why ? MODEL.why : '점수를 계산하고 있어요.') + '</span>'; }
     }
+    const nmI = infoOf(it);
+    if (nmI) sub = '<span>' + esc(nmI.name.length > 28 ? nmI.name.slice(0, 27) + '…' : nmI.name) + '</span><br>' + sub;
     return '<button class="row' + (it.id === S.sel ? ' on' : '') + '" data-id="' + esc(it.id) + '"><span class="rt"><span class="nm"><b>' + esc(nameOf(it)) + '</b><span class="small">' + sub + '</span></span>' + right + '</span>' + one + '</button>';
   }).join('') || '<div class="sec small">설정에서 종목을 추가해 주세요.</div>';
 }
@@ -996,9 +1013,9 @@ function accSection(it, a) {
 }
 function scoreTop(it, a) {
   const m = MODEL && MODEL.ok && MODEL.per[it.id], hz = hzText(S.hz.w);
-  if (!m) return '<p class="dir">' + esc(MODEL && MODEL.why ? MODEL.why : '점수를 계산하고 있어요.') + '</p>' + holdCard(it, a, null);
+  if (!m) return '<p class="dir">' + (a.bars && a.bars.length < 250 ? '가격 기록이 ' + a.bars.length + '일치뿐이라 점수를 내기 어려워요. 250일 이상 쌓이면 계산해요.' : esc(MODEL && MODEL.why ? MODEL.why : '점수를 계산하고 있어요.')) + '</p>' + holdCard(it, a, null);
   const dr = direction(it, a, m), v = MODEL.val, bin = m.bin * 10;
-  let h = '<div class="kp">' + metric('점수 (0-100)', m.score, '과거 모든 날 중 상위 ' + Math.max(1, 100 - m.score) + '% 위치', scCls(m.score)) + metric(hz + ' 뒤 오를 확률', Math.round(m.p * 100) + '%', '평소엔 ' + Math.round(m.base * 100) + '%') + '</div>';
+  let h = '<div class="kp">' + metric('점수 (0-100)', m.score, (m.score >= 50 ? '과거 모든 날 중 상위 ' + Math.max(1, 100 - m.score) + '%' : '과거 모든 날 중 하위 ' + Math.max(1, m.score) + '%'), scCls(m.score)) + metric(hz + ' 뒤 오를 확률', Math.round(m.p * 100) + '%', '평소엔 ' + Math.round(m.base * 100) + '%') + '</div>';
   h += '<p class="dir ' + dr.d + '"><b>' + dr.lab + '</b> · ' + dr.why.join(' ') + '</p>';
   h += '<p class="small" style="margin:0 16px 12px">이 종목에서 점수가 ' + bin + '-' + (bin + 10) + '점이던 날은 ' + m.nBin + '번 있었고, ' + (m.nBin ? Math.round(m.wBin * 100) + '%가 ' + hz + ' 뒤 올랐어요 (평균 ' + pct(m.fBin, 0) + ')' : '아직 기록이 없어서 다른 종목 기록으로 대신했어요') + '. 표본이 적을수록 전체 종목 평균 쪽으로 보정해요.</p>';
   h += holdCard(it, a, dr);
@@ -1030,7 +1047,10 @@ function renderDetail() {
   if (a.err) { el.innerHTML = '<div class="empty"><h2>' + esc(it.sym) + ' 가격을 받지 못했어요</h2><p>' + esc(a.err) + '</p><button class="btn" id="bDel">관심종목에서 빼기</button></div>'; $('bDel').onclick = () => delItem(it.id); return; }
   if (!a.st) { el.innerHTML = '<div class="empty"><h2>' + esc(it.sym) + ' 받는 중</h2></div>'; return; }
   const r = a.r, sc = a.st.sc, p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, P = Core.P;
-  let h = '<div class="hd"><div><h2>' + esc(nameOf(it)) + '</h2><span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></div></div>';
+  const inf = infoOf(it);
+  let h = '<div class="hd"><div><h2>' + esc(nameOf(it)) + '</h2>' + (inf ? '<span class="small">' + esc(inf.name) + (inf.t ? ' · ' + esc(inf.t) : '') + (inf.ex ? ' · ' + esc(inf.ex) : '') + '</span><br>' : '') + '<span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></div></div>';
+  if (a.gap) h += '<p class="dir down"><b>가격 기록이 ' + esc(a.gap.from) + '부터 ' + esc(a.gap.to) + '까지 끊겨 있어요.</b> 예전에 다른 회사가 같은 종목 코드를 썼을 가능성이 커서, ' + esc(a.gap.to) + ' 이후 기록만 썼어요.</p>';
+  if (inf && LEV.test(inf.name)) h += '<p class="dir down"><b>레버리지·인버스 상품이에요.</b> 하루 움직임의 몇 배를 따라가는 상품이라 오래 들고 있을수록 손해가 쌓이기 쉬워요. 긴 기간 점수는 특히 조심해서 보세요.</p>';
   h += scoreTop(it, a);
   if (r.error) { el.innerHTML = h + '<div class="sec">' + esc(r.error) + '</div>'; bindHold(it); return; }
   h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>흐름선</span>' + (r.pos ? '<span class="lg"><i style="background:var(--dn)"></i>파는 선</span>' : '') + '<span class="lg" style="color:var(--up)">▲ 규칙 매수</span><span class="lg" style="color:var(--dn)">▼ 규칙 매도</span></span>'
