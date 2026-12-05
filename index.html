@@ -31,6 +31,17 @@ button,input,select{font:inherit;color:inherit}
 .btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .bell{position:relative}.badge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:var(--up);color:#fff;font-size:12px;display:grid;place-items:center;padding:0 5px}.badge[hidden]{display:none}
 .note{width:100%;font-size:13px;color:var(--sub);margin:0}.note:empty{display:none}
+.hzbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px max(3vw,14px) 0;max-width:1320px;margin:0 auto}
+.hzbar button,.hzbar select{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:15px}
+.hzbar button.on,.hzbar select.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.hzbar small{font-size:12px;opacity:.75;margin-left:4px}
+.hzbar .hint{width:100%;font-size:13px;color:var(--sub);margin:0}
+.scb{text-align:right;line-height:1.1}.scb b{display:block;font-family:'Inter Tight',sans-serif;font-size:28px;font-weight:700}.scb small{font-size:12px;color:var(--sub)}
+.kp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0 16px 12px}.kp .m b{font-size:34px}
+.hi{color:var(--up)}.lo{color:var(--dn)}
+.dir{margin:0 16px 12px;padding:12px 14px;border-radius:10px;background:var(--bg);font-size:15px}.dir.up{background:var(--upbg)}.dir.down{background:var(--dnbg)}
+.hold{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.hold input{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;width:100%}
+.hold label{display:grid;gap:4px;font-size:13px;color:var(--sub)}
+.fac{display:grid;gap:0;margin:0;padding:0;list-style:none}.fac li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px dashed var(--line);font-size:14px}.fac li:first-child{border-top:0}.fac .v{margin-left:auto;color:var(--sub);white-space:nowrap}
 .wrap{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:16px max(3vw,14px) 40px;max-width:1320px;margin:0 auto;align-items:start}
 @media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}}
 .col{display:grid;gap:16px}
@@ -71,6 +82,7 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
 .panel label.tog{display:flex;align-items:flex-start;gap:10px;cursor:pointer;color:var(--sub)}.panel label.tog b{color:var(--ink);font-weight:500}
 .panel .tog input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none;accent-color:var(--ink)}
 </style>
+<nav class="hzbar" id="hz" aria-label="투자 기간"></nav>
 <main class="wrap">
   <aside class="col">
     <section class="card" id="setPanel" hidden>
@@ -84,6 +96,8 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
         <label>매매 비용 (한 번 사거나 팔 때, 수수료 포함 %)
           <input id="iCost" type="number" step="0.01" min="0" max="2" inputmode="decimal">
         </label>
+        <div class="inl"><label>남은 현금 · 원화 (업비트용)<input id="iKrw" type="number" inputmode="decimal" min="0" step="any"></label><label>남은 현금 · 달러 (미국 주식·바이낸스)<input id="iUsd" type="number" inputmode="decimal" min="0" step="any"></label></div>
+        <button class="btn" id="bCash">현금 저장</button>
         <label>한 번 틀렸을 때 잃어도 되는 돈 (전체 투자금 중)
           <select id="iRisk"><option value="2">2% (아주 조심)</option><option value="3">3%</option><option value="5">5% (추천)</option><option value="10">10% (공격적)</option><option value="0">조절 안 함 (매번 전액)</option></select>
         </label>
@@ -119,7 +133,7 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
       <div class="sec"><p class="lbl"><b>관심종목</b><span id="upd"></span></p></div>
       <div id="list"></div>
     </section>
-    <p class="small" style="margin:0 4px"><b class="up">BUY</b> 살 때 · <b style="color:var(--hold)">HOLD</b> 들고 있거나 기다릴 때 · <b class="dn">SELL</b> 팔 때<br>하루가 끝난 가격으로 판단해요. 과거에 잘 맞았다고 앞으로도 맞는다는 보장은 없어요.</p>
+    <p class="small" style="margin:0 4px"><b>점수</b>는 0-100이고 높을수록 과거에 오른 날들과 닮았다는 뜻이에요. <b>오를 확률</b>은 이 종목에서 비슷한 점수였던 날 위에서 고른 기간 뒤 실제로 오른 비율이에요.<br>하루가 끝난 가격으로 계산해요. 과거에 잘 맞았다고 앞으로도 맞는다는 보장은 없어요.</p>
   </aside>
 
 <style>
@@ -413,6 +427,128 @@ var Core = (function () {
 })();
 </script>
 
+<script id="model">
+/* 점수 모델: 13가지 데이터를 모든 관심종목의 과거로 학습(로지스틱 회귀), 기간 H 뒤 올랐는지를 맞히도록.
+   점수 = 과거 전체 날 중 몇 % 위치인지(0-100), 승률 = 이 종목에서 비슷한 점수였던 날 H 뒤 오른 비율(전체 평균으로 보정).
+   믿을 만한지는 마지막 30% 기간을 떼어 두고 앞 70%로만 학습해서 따로 시험함. */
+var Model = (function () {
+  var FE = [
+    { k: 'pos', t: '장기 흐름선과 위치', up: '흐름선 위', dn: '흐름선 아래' },
+    { k: 'slope', t: '흐름선 기울기', up: '오르는 중', dn: '내리는 중' },
+    { k: 'mom', t: '최근 상승세', up: '최근 많이 오름', dn: '최근 많이 내림' },
+    { k: 'rs', t: '시장보다 강한지', up: '시장보다 강함', dn: '시장보다 약함' },
+    { k: 'rsi', t: '과열 지수', up: '과열 쪽', dn: '많이 떨어진 쪽' },
+    { k: 'dist', t: '단기 평균과 거리', up: '단기 평균보다 높음', dn: '단기 평균보다 낮음' },
+    { k: 'flow', t: '거래량 흐름', up: '오를 때 거래가 많음', dn: '내릴 때 거래가 많음' },
+    { k: 'wk', t: '주간 흐름', up: '중기선이 장기선 위', dn: '중기선이 장기선 아래' },
+    { k: 'vol', t: '흔들림 크기', up: '평소보다 크게 흔들림', dn: '평소보다 잔잔함' },
+    { k: 'mkt', t: '시장 분위기', up: '시장이 흐름선 위', dn: '시장이 흐름선 아래' },
+    { k: 'fear', t: '공포 지수', up: '공포가 큼', dn: '공포가 작음' },
+    { k: 'earn', t: '실적 발표 임박', up: '발표가 코앞', dn: '발표가 멀음' },
+    { k: 'kimchi', t: '김치 프리미엄', up: '국내가 해외보다 비쌈', dn: '국내가 해외보다 쌈' }
+  ];
+  var D = FE.length;
+  function rollMean(a, n) { var o = new Array(a.length).fill(null), s = 0, k = 0; for (var i = 0; i < a.length; i++) { if (a[i] != null) { s += a[i]; k++; } if (i >= n && a[i - n] != null) { s -= a[i - n]; k--; } if (i >= n - 1 && k > n / 2) o[i] = s / k; } return o; }
+  function feats(b, H, ctx) {
+    ctx = ctx || {};
+    var n = b.length, c = b.map(function (x) { return x.c; }), v = b.map(function (x) { return x.v || 0; }), I = Core.ind(b);
+    var Ltr = Math.max(50, Math.min(200, Math.round(4 * H))), Lm = Math.max(20, Math.min(252, Math.round(1.5 * H))), Lv = Math.max(10, Math.min(60, H));
+    var sT = Core.sma(c, Ltr), s20 = Core.sma(c, 20), s50 = Core.sma(c, 50), s200 = Core.sma(c, 200);
+    var atrp = I.atr.map(function (a, i) { return a == null ? null : a / c[i]; }), atrM = rollMean(atrp, 252);
+    var uv = new Array(n).fill(null);
+    if (v.some(function (x) { return x > 0; })) { var su = 0, st = 0; for (var i = 1; i < n; i++) { su += c[i] > c[i - 1] ? v[i] : 0; st += v[i]; if (i > Lv) { var j = i - Lv; su -= c[j] > c[j - 1] ? v[j] : 0; st -= v[j]; } if (i >= Lv && st > 0) uv[i] = su / st - 0.5; } }
+    var ed = ctx.earn && ctx.earn.length ? ctx.earn : null, ew = Math.min(5, H), ep = 0;
+    var start = Math.max(Ltr + 20, Lm + 1, 21), rows = [];
+    for (var i = start; i < n; i++) {
+      if (sT[i] == null || sT[i - 20] == null || I.atr[i] == null || I.rsi[i] == null || s20[i] == null) continue;
+      var mk = ctx.mk, rs = null;
+      if (mk && mk[i] != null && mk[i - Lm] != null) rs = Math.log(c[i] / c[i - Lm]) - Math.log(mk[i] / mk[i - Lm]);
+      var ef = null;
+      if (ed) { while (ep < ed.length && ed[ep] < b[i].d) ep++; ef = ep < ed.length && Core.weekdaysBetween(b[i].d, ed[ep]) <= ew + 1 ? 1 : 0; }
+      var x = [
+        Math.log(c[i] / sT[i]), Math.log(sT[i] / sT[i - 20]), Math.log(c[i] / c[i - Lm]), rs,
+        (I.rsi[i] - 50) / 50, (c[i] - s20[i]) / I.atr[i], uv[i],
+        s50[i] != null && s200[i] != null ? Math.log(s50[i] / s200[i]) : null,
+        atrM[i] ? Math.log(atrp[i] / atrM[i]) : null,
+        ctx.mkPos ? ctx.mkPos[i] : null, ctx.fear ? ctx.fear[i] : null, ef, ctx.kimchi ? ctx.kimchi[i] : null
+      ];
+      rows.push({ i: i, d: b[i].d, x: x, y: i + H < n ? (c[i + H] > c[i] ? 1 : 0) : null, f: i + H < n ? c[i + H] / c[i] - 1 : null });
+    }
+    return rows;
+  }
+  function sig(t) { return 1 / (1 + Math.exp(-t)); }
+  function fit(rows, lam) {
+    var mu = new Array(D).fill(0), cnt = new Array(D).fill(0), ss = new Array(D).fill(0);
+    rows.forEach(function (r) { r.x.forEach(function (v, j) { if (v != null && isFinite(v)) { mu[j] += v; cnt[j]++; } }); });
+    mu = mu.map(function (s, j) { return cnt[j] ? s / cnt[j] : 0; });
+    rows.forEach(function (r) { r.x.forEach(function (v, j) { if (v != null && isFinite(v)) ss[j] += (v - mu[j]) * (v - mu[j]); }); });
+    var sd = ss.map(function (s, j) { return cnt[j] > 1 ? (Math.sqrt(s / cnt[j]) || 1) : 1; });
+    var used = cnt.map(function (k) { return k >= 60; });
+    var m = { mu: mu, sd: sd, used: used, w: new Array(D).fill(0), b0: 0, cnt: cnt };
+    var Z = rows.map(function (r) { return zf(m, r.x); }), Y = rows.map(function (r) { return r.y; }), N = Z.length;
+    var yb = Y.reduce(function (a, y) { return a + y; }, 0) / N; m.b0 = Math.log(Math.max(0.02, Math.min(0.98, yb)) / (1 - Math.max(0.02, Math.min(0.98, yb))));
+    var lr = 0.5;
+    for (var it = 0; it < 250; it++) {
+      var g = new Array(D).fill(0), gb = 0;
+      for (var k = 0; k < N; k++) { var z = Z[k], t = m.b0; for (var j = 0; j < D; j++) t += m.w[j] * z[j]; var e = sig(t) - Y[k]; gb += e; for (var j = 0; j < D; j++) g[j] += e * z[j]; }
+      m.b0 -= lr * gb / N;
+      for (var j = 0; j < D; j++) m.w[j] = used[j] ? m.w[j] - lr * (g[j] / N + lam * m.w[j]) : 0;
+    }
+    return m;
+  }
+  function zf(m, x) { return x.map(function (v, j) { if (!m.used[j] || v == null || !isFinite(v)) return 0; return Math.max(-4, Math.min(4, (v - m.mu[j]) / m.sd[j])); }); }
+  function logit(m, x) { var z = zf(m, x), t = m.b0; for (var j = 0; j < D; j++) t += m.w[j] * z[j]; return t; }
+  function auc(pairs) {
+    var p = pairs.slice().sort(function (a, b) { return a[0] - b[0]; }), pos = 0, neg = 0, rs = 0;
+    for (var i = 0; i < p.length;) { var j = i; while (j < p.length && p[j][0] === p[i][0]) j++; var rk = (i + j + 1) / 2; for (var k = i; k < j; k++) if (p[k][1]) { rs += rk; pos++; } else neg++; i = j; }
+    return pos && neg ? (rs - pos * (pos + 1) / 2) / (pos * neg) : 0.5;
+  }
+  /* items: [{id, b, H, ctx}] */
+  function build(items, lam) {
+    lam = lam == null ? 0.05 : lam;
+    var sets = items.map(function (it) { var rows = feats(it.b, it.H, it.ctx); return { id: it.id, it: it, rows: rows, lab: rows.filter(function (r) { return r.y != null; }) }; });
+    var all = [], train = [], test = [];
+    sets.forEach(function (s) {
+      var L = s.lab; all = all.concat(L);
+      if (L.length < 50) return;
+      var cut = Math.floor(L.length * 0.7), firstTest = L[cut].i;
+      L.forEach(function (r, k) { if (k >= cut) test.push(r); else if (r.i + s.it.H < firstTest) train.push(r); });
+    });
+    if (all.length < 300) return { ok: false, why: '과거 기록이 부족해서 아직 점수를 계산할 수 없어요.' };
+    var val = null;
+    if (train.length >= 200 && test.length >= 100) {
+      var mt = fit(train, lam), pr = test.map(function (r) { return [logit(mt, r.x), r.y]; });
+      var srt = pr.slice().sort(function (a, b) { return b[0] - a[0]; }), top = srt.slice(0, Math.max(1, Math.floor(srt.length * 0.2))), bot = srt.slice(-Math.max(1, Math.floor(srt.length * 0.2)));
+      var wr = function (a) { return a.reduce(function (s, x) { return s + x[1]; }, 0) / a.length; };
+      val = { auc: auc(pr), top: wr(top), bot: wr(bot), all: wr(pr), n: pr.length };
+    }
+    var m = fit(all, lam);
+    var pool = all.map(function (r) { return logit(m, r.x); }).sort(function (a, b) { return a - b; });
+    var pctl = function (l) { var lo = 0, hi = pool.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (pool[mid] <= l) lo = mid + 1; else hi = mid; } return Math.round(lo / pool.length * 100); };
+    var pb = []; for (var k = 0; k < 10; k++) pb.push({ n: 0, w: 0 });
+    var allRate = all.reduce(function (a, r) { return a + r.y; }, 0) / all.length;
+    sets.forEach(function (s) { s.rows.forEach(function (r) { r.s = pctl(logit(m, r.x)); if (r.y != null) { var g = pb[Math.min(9, Math.floor(r.s / 10))]; g.n++; g.w += r.y; } }); });
+    var per = {};
+    sets.forEach(function (s) {
+      if (!s.rows.length) return;
+      var last = s.rows[s.rows.length - 1], L = s.lab, bin = Math.min(9, Math.floor(last.s / 10));
+      var sb = []; for (var k = 0; k < 10; k++) sb.push({ n: 0, w: 0, f: 0 });
+      L.forEach(function (r) { var g = sb[Math.min(9, Math.floor(r.s / 10))]; g.n++; g.w += r.y; g.f += r.f; });
+      var base = L.length ? L.reduce(function (a, r) { return a + r.y; }, 0) / L.length : 0.5;
+      var pr = (pb[bin].w + 50 * allRate) / (pb[bin].n + 50), K = 20, g = sb[bin];
+      var p = Math.max(0.05, Math.min(0.95, (g.w + K * pr) / (g.n + K)));
+      var z = zf(m, last.x), con = [];
+      for (var j = 0; j < D; j++) if (m.used[j] && last.x[j] != null) con.push({ j: j, t: FE[j].t, c: m.w[j] * z[j], z: z[j], v: last.x[j], txt: z[j] >= 0 ? FE[j].up : FE[j].dn });
+      con.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
+      var b5 = [0, 2, 4, 6, 8].map(function (k0) { var a = sb[k0], b = sb[k0 + 1], n = a.n + b.n; return { lo: k0 * 10, hi: k0 * 10 + 20, n: n, w: n ? (a.w + b.w) / n : null, f: n ? (a.f + b.f) / n : null }; });
+      per[s.id] = { score: last.s, d: last.d, p: p, base: base, bin: bin, nBin: g.n, wBin: g.n ? g.w / g.n : null, fBin: g.n ? g.f / g.n : null, bins: b5, con: con, nLab: L.length, H: s.it.H, hist: s.rows.map(function (r) { return [r.i, r.s]; }) };
+    });
+    return { ok: true, val: val, per: per, w: m.w, used: m.used, n: all.length };
+  }
+  return { FE: FE, feats: feats, fit: fit, build: build, auc: auc, logit: logit };
+})();
+</script>
+
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -431,6 +567,13 @@ const DEF_EARN = {
   'us:NVDA': '2022-02-16\n2022-05-25\n2022-08-24\n2022-11-16\n2023-02-22\n2023-05-24\n2023-08-23\n2023-11-21\n2024-02-21\n2024-05-22\n2024-08-28\n2024-11-20\n2025-02-26\n2025-05-28\n2025-08-27\n2025-11-19\n2026-02-25\n2026-11-17\n2027-02-24'
 };
 if (!S.earn) { S.earn = Object.assign({}, DEF_EARN); LS.set('earn', S.earn); }
+S.hz = LS.get('hz', { k: 'mid', w: 13 }); S.hold = LS.get('hold', {}); S.cash = LS.get('cash', { krw: 0, usd: 0 });
+const HZ = [['swing', '스윙', 2], ['mid', '중기', 13], ['long', '장기', 52]];
+const WEEKS = [1, 2, 3, 4, 6, 8, 10, 13, 17, 21, 26, 39, 52, 78, 104];
+function hzText(w) { return w <= 8 ? w + '주' : w < 52 ? Math.round(w / 4.345) + '달' : (w % 52 ? (w / 52).toFixed(1) : w / 52) + '년'; }
+const isCoin = it => it.src === 'upbit' || it.src === 'binance';
+const FX = { id: 'us:USD/KRW', sym: 'USD/KRW', src: 'us' }, XB = {};
+let MODEL = null;
 const parseDates = s => [...new Set(String(s || '').split(/[\s,]+/).map(x => x.trim().replace(/[./]/g, '-')).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !isNaN(Date.parse(x))))].sort();
 const VIX = { id: 'us:VIX', sym: 'VIX', src: 'us' };
 function todayStr() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -669,24 +812,86 @@ async function refresh(force) {
   try {
     $('upd').textContent = '확인 중';
     const kinds = [...new Set(S.list.map(x => x.src))].filter(s => MKT[s]);
-    if (S.key && S.fearOn && !kinds.includes('us')) kinds.push('us');
-    for (const k of kinds) { try { MK[k] = await loadDaily(MKT[k]); } catch (e) { MK[k] = readBars(MKT[k].id); } }
+    if (S.key && !kinds.includes('us')) kinds.push('us');
+    kinds.sort((a, b) => (a === 'upbit') - (b === 'upbit'));
+    for (const k of kinds) { if (k === 'upbit') continue; try { MK[k] = await loadDaily(MKT[k]); } catch (e) { MK[k] = readBars(MKT[k].id); } }
     if (S.key && S.fearOn && !(LS.get('vixNA', 0) > Date.now())) {
       try { MK.vix = await loadDaily(VIX); } catch (e) { MK.vix = readBars(VIX.id); if (e.message !== 'NOKEY' && !MK.vix) LS.set('vixNA', Date.now() + 7 * 864e5); }
     } else MK.vix = readBars(VIX.id);
-    for (const it of S.list) {
+    const ups = S.list.filter(x => x.src === 'upbit');
+    const order = S.list.filter(x => x.src !== 'upbit').concat(S.list.filter(x => x.src === 'upbit'));
+    let built = false;
+    for (const it of order) {
+      if (it.src === 'upbit' && !built) {
+        built = true; buildModel(); renderList(); renderDetail();
+        if (S.key) { try { MK.fx = await loadDaily(FX); } catch (e) { MK.fx = readBars(FX.id); } } else MK.fx = readBars(FX.id);
+        for (const u of ups) { const c = u.sym.replace(/^KRW-/, ''), bi = { id: 'binance:' + c + 'USDT', sym: c + 'USDT', src: 'binance' }; try { XB[u.id] = await loadDaily(bi); } catch (e) { XB[u.id] = readBars(bi.id); } }
+        try { MK.upbit = await loadDaily(MKT.upbit); } catch (e) { MK.upbit = readBars(MKT.upbit.id); }
+      }
       R[it.id] = Object.assign({}, R[it.id], { loading: true }); renderList();
-      try { R[it.id] = analyze(it, await loadDaily(it)); checkAlert(it, R[it.id]); accAlert(it, R[it.id]); }
+      try { R[it.id] = analyze(it, await loadDaily(it)); }
       catch (e) { R[it.id] = { err: e.message }; }
       renderList(); if (it.id === S.sel) renderDetail();
     }
     await livePrices(force);
-    S.list.forEach(it => liveAlert(it, R[it.id]));
+    note('점수 계산 중'); await sleep(30);
+    buildModel(); scoreAlerts();
     note('');
     $('upd').textContent = nowStr() + ' 확인';
   } finally { busy = false; renderList(); renderAlerts(); renderDetail(); renderVerify(); renderUse(); }
 }
-function reanalyze() { S.list.forEach(it => { const d = readBars(it.id); if (d && d.raw.length) { try { R[it.id] = analyze(it, d); } catch (e) {} } }); renderList(); renderDetail(); renderVerify(); }
+function reanalyze() { S.list.forEach(it => { const d = readBars(it.id); if (d && d.raw.length) { try { R[it.id] = analyze(it, d); } catch (e) {} } }); buildModel(); renderList(); renderDetail(); renderVerify(); }
+function relLog(a) { const out = new Array(a.length).fill(null); let s = 0, k = 0; for (let i = 0; i < a.length; i++) { if (a[i] != null && a[i] > 0) { s += a[i]; k++; } if (i >= 252 && a[i - 252] != null && a[i - 252] > 0) { s -= a[i - 252]; k--; } if (k > 60 && a[i] != null && a[i] > 0) out[i] = Math.log(a[i] / (s / k)); } return out; }
+function ctxFor(it, bars) {
+  const coin = isCoin(it), mkD = coin ? MK[it.src] : MK.us;
+  let mk = null, mkPos = null, fear = null, kimchi = null;
+  if (mkD && !(it.src === 'us' && it.sym === 'QQQ') && !(coin && /^(KRW-BTC|BTCUSDT)$/.test(it.sym))) {
+    const mb = done(mkD), mc = mb.map(x => x.c), ms = Core.sma(mc, 200);
+    mk = Core.alignVal(bars, mb, j => mc[j]); mkPos = Core.alignVal(bars, mb, j => ms[j] ? Math.log(mc[j] / ms[j]) : null);
+  } else if (mkD) { const mb = done(mkD), mc = mb.map(x => x.c), ms = Core.sma(mc, 200); mkPos = Core.alignVal(bars, mb, j => ms[j] ? Math.log(mc[j] / ms[j]) : null); }
+  if (!coin && MK.vix && done(MK.vix).length > 300) { const vb = done(MK.vix), rl = relLog(vb.map(x => x.c)); fear = Core.alignVal(bars, vb, j => rl[j]); }
+  else if (mkD) { const mb = done(mkD), rv = Core.rvol(mb.map(x => x.c), 20, coin ? 365 : 252), rl = relLog(rv); fear = Core.alignVal(bars, mb, j => rl[j]); }
+  if (it.src === 'upbit' && MK.fx && XB[it.id]) { const fb = done(MK.fx), xb = done(XB[it.id]), fx = Core.alignVal(bars, fb, j => fb[j].c), xc = Core.alignVal(bars, xb, j => xb[j].c); kimchi = bars.map((x, i) => fx[i] && xc[i] ? x.c / (xc[i] * fx[i]) - 1 : null); }
+  return { mk, mkPos, fear, kimchi, earn: coin ? null : parseDates(S.earn[it.id]) };
+}
+function Hb(it) { return Math.max(3, Math.round(S.hz.w * (isCoin(it) ? 7 : 5))); }
+function buildModel() {
+  const items = [];
+  S.list.forEach(it => { const a = R[it.id]; if (!a || !a.bars || a.bars.length < 300) return; const off = Math.max(0, a.bars.length - 2600), b = a.bars.slice(off), cx = ctxFor(it, a.bars); ['mk', 'mkPos', 'fear', 'kimchi'].forEach(k => { if (cx[k]) cx[k] = cx[k].slice(off); }); items.push({ id: it.id, b, H: Hb(it), ctx: cx }); });
+  try { MODEL = items.length ? Model.build(items) : { ok: false, why: '가격 기록을 받는 중이에요.' }; } catch (e) { MODEL = { ok: false, why: '점수를 계산하지 못했어요: ' + e.message }; }
+}
+function scoreAlerts() {
+  if (!MODEL || !MODEL.ok) return;
+  S.list.forEach(it => {
+    const m = MODEL.per[it.id]; if (!m) return;
+    const z = m.score >= 70 ? 'hi' : m.score <= 30 ? 'lo' : 'mid', k = 'sc:' + it.id + ':' + S.hz.w, p = S.last[k];
+    if (p && p.z !== z && z !== 'mid' && p.d !== m.d) pushAlert(it, z, '점수 ' + m.score + (z === 'hi' ? '로 올랐어요' : '로 내려왔어요') + ' · ' + hzText(S.hz.w) + ' 뒤 오를 확률 ' + Math.round(m.p * 100) + '%');
+    S.last[k] = { z, d: p && p.z === z ? p.d : m.d }; LS.set('last', S.last);
+  });
+}
+/* 방향: 점수·승률 + 내 보유(평단가·수량·남은 현금) */
+function direction(it, a, m) {
+  const P = priceOf(it, a), h = S.hold[it.id], cash = it.src === 'upbit' ? +S.cash.krw || 0 : +S.cash.usd || 0;
+  let d = m.score >= 65 && m.p >= m.base + 0.03 ? 'up' : (m.score <= 35 || m.p <= m.base - 0.05) ? 'down' : 'keep';
+  const why = [], has = h && h.qty > 0;
+  let info = null;
+  if (has) {
+    const val = h.qty * P, w = cash + val > 0 ? val / (cash + val) : 1, pl = h.avg > 0 ? P / h.avg - 1 : null;
+    info = { val, w, pl, cash };
+    if (d === 'up' && w >= 0.6) { d = 'keep'; why.push('점수는 좋지만 이미 비중이 ' + Math.round(w * 100) + '%로 커요.'); }
+    else if (d === 'up' && cash > 0 && cash / (cash + val) < 0.05) { d = 'keep'; why.push('점수는 좋지만 남은 현금이 거의 없어요.'); }
+    else if (d === 'up' && pl != null && pl < 0) why.push('지금 가격이 평단보다 ' + Math.round(-pl * 100) + '% 낮아서 평단을 낮출 수 있는 자리예요.');
+    else if (d === 'up') why.push('점수와 승률이 평소보다 좋아요.');
+    if (d === 'keep' && pl != null && pl >= 0.3 && m.score < 50) { d = 'down'; why.push('수익이 ' + Math.round(pl * 100) + '%로 크고 점수는 평범해서, 일부 수익을 챙기는 것도 방법이에요.'); }
+    else if (d === 'down' && pl != null && pl < 0) why.push('손실 중(' + Math.round(pl * 100) + '%)이지만 점수가 낮아서 더 빠질 가능성이 평소보다 커요.');
+    else if (d === 'down') why.push('점수와 승률이 평소보다 나빠요.');
+    else if (d === 'keep' && !why.length) why.push('점수와 승률이 평소 수준이에요.');
+  } else {
+    why.push(d === 'up' ? '점수와 승률이 평소보다 좋아요.' : d === 'down' ? '점수와 승률이 평소보다 나빠요.' : '점수와 승률이 평소 수준이에요.');
+  }
+  const lab = has ? { up: '늘리는 쪽', keep: '유지하는 쪽', down: '줄이는 쪽' }[d] : { up: '사 볼 만한 쪽', keep: '지켜보는 쪽', down: '피하는 쪽' }[d];
+  return { d, lab, why, info };
+}
 
 const COIN = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나', DOGE: '도지코인', ADA: '에이다', TRX: '트론', BNB: 'BNB' };
 function nameOf(it) {
@@ -709,17 +914,27 @@ function action(it, a) {
   if (a.st.key === 'watch') return { lab: 'HOLD', line: '곧 살 자리가 올 수 있어요. 신호를 기다리세요.' + earnTxt };
   return { lab: 'HOLD', line: '갖고 있다면 들고 계세요. 새로 사는 건 신호를 기다리세요.' + earnTxt };
 }
+function renderHz() {
+  const w = S.hz.w, pre = HZ.find(x => x[0] === S.hz.k);
+  $('hz').innerHTML = HZ.map(([k, t, wk]) => '<button data-k="' + k + '" data-w="' + wk + '" class="' + (S.hz.k === k ? 'on' : '') + '">' + t + '<small>' + hzText(wk) + '</small></button>').join('')
+    + '<select id="hzSel" aria-label="기간 직접 고르기" class="' + (S.hz.k === 'custom' ? 'on' : '') + '"><option value="">직접 고르기</option>' + WEEKS.map(x => '<option value="' + x + '"' + (S.hz.k === 'custom' && x === w ? ' selected' : '') + '>' + hzText(x) + '</option>').join('') + '</select>'
+    + '<p class="hint">' + hzText(w) + ' 들고 갈 생각일 때의 점수와 승률이에요. 기간을 바꾸면 다시 계산해요.</p>';
+  $('hz').querySelectorAll('button').forEach(b => b.onclick = () => setHz(b.dataset.k, +b.dataset.w));
+  $('hzSel').onchange = e => { if (e.target.value) setHz('custom', +e.target.value); };
+}
+function setHz(k, w) { S.hz = { k, w }; LS.set('hz', S.hz); renderHz(); note('점수 계산 중'); setTimeout(() => { buildModel(); note(''); renderList(); renderDetail(); }, 30); }
+function scCls(s) { return s >= 65 ? 'hi' : s <= 35 ? 'lo' : ''; }
 function renderList() {
   $('list').innerHTML = S.list.map(it => {
     const a = R[it.id] || {};
     let right = '', sub = SRC[it.src], one = '';
     if (a.loading && !a.st) right = '<span class="pill">받는 중</span>';
     else if (a.err) { right = '<span class="pill">' + (a.err === 'NOKEY' ? '키 필요' : '오류') + '</span>'; one = '<span class="one small">' + (a.err === 'NOKEY' ? '설정에서 키를 넣어 주세요.' : '눌러서 오류 내용을 확인하세요.') + '</span>'; }
-    else if (a.st) {
-      const p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, ac = action(it, a);
+    else if (a.bars) {
+      const p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, m = MODEL && MODEL.ok && MODEL.per[it.id];
       sub = esc(money(p, it.src)) + ' <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span>';
-      right = '<span class="lab ' + ac.lab + '">' + ac.lab + '</span>';
-      one = '<span class="one">' + ac.line + '</span>';
+      if (m) { const dr = direction(it, a, m); right = '<span class="scb"><b class="' + scCls(m.score) + '">' + m.score + '</b><small>점수</small></span>'; one = '<span class="one">' + hzText(S.hz.w) + ' 뒤 오를 확률 <b>' + Math.round(m.p * 100) + '%</b> <span class="small">(평소 ' + Math.round(m.base * 100) + '%)</span> · ' + dr.lab + '</span>'; }
+      else { right = '<span class="pill">계산 중</span>'; one = '<span class="one small">' + esc(MODEL && MODEL.why ? MODEL.why : '점수를 계산하고 있어요.') + '</span>'; }
     }
     return '<button class="row' + (it.id === S.sel ? ' on' : '') + '" data-id="' + esc(it.id) + '"><span class="rt"><span class="nm"><b>' + esc(nameOf(it)) + '</b><span class="small">' + sub + '</span></span>' + right + '</span>' + one + '</button>';
   }).join('') || '<div class="sec small">설정에서 종목을 추가해 주세요.</div>';
@@ -779,6 +994,33 @@ function accSection(it, a) {
       : metric('점수 따라', '효과 없음', '어떤 기준으로 해도 매주 똑같이보다 낫지 않았어요', ''))
     + '</div><p class="small" style="margin:8px 0 0">점수 따라 모으기는 기준 아래인 주엔 쉬고, 그 돈을 모아 뒀다가 기준 위면 1배, 높은 기준 위면 2배로 넣어요. 끝까지 못 쓴 돈은 현금으로 계산했어요. 기준점은 과거에 가장 좋았던 값을 고른 거라 앞으로도 똑같이 맞는다는 보장은 없어요.</p></div>';
 }
+function scoreTop(it, a) {
+  const m = MODEL && MODEL.ok && MODEL.per[it.id], hz = hzText(S.hz.w);
+  if (!m) return '<p class="dir">' + esc(MODEL && MODEL.why ? MODEL.why : '점수를 계산하고 있어요.') + '</p>' + holdCard(it, a, null);
+  const dr = direction(it, a, m), v = MODEL.val, bin = m.bin * 10;
+  let h = '<div class="kp">' + metric('점수 (0-100)', m.score, '과거 모든 날 중 상위 ' + Math.max(1, 100 - m.score) + '% 위치', scCls(m.score)) + metric(hz + ' 뒤 오를 확률', Math.round(m.p * 100) + '%', '평소엔 ' + Math.round(m.base * 100) + '%') + '</div>';
+  h += '<p class="dir ' + dr.d + '"><b>' + dr.lab + '</b> · ' + dr.why.join(' ') + '</p>';
+  h += '<p class="small" style="margin:0 16px 12px">이 종목에서 점수가 ' + bin + '-' + (bin + 10) + '점이던 날은 ' + m.nBin + '번 있었고, ' + (m.nBin ? Math.round(m.wBin * 100) + '%가 ' + hz + ' 뒤 올랐어요 (평균 ' + pct(m.fBin, 0) + ')' : '아직 기록이 없어서 다른 종목 기록으로 대신했어요') + '. 표본이 적을수록 전체 종목 평균 쪽으로 보정해요.</p>';
+  h += holdCard(it, a, dr);
+  const con = m.con.slice(0, 7);
+  h += '<div class="sec"><p class="lbl"><b>점수를 만든 데이터</b><span>영향이 큰 순서</span></p><ul class="fac">' + con.map(c => '<li><span class="' + (c.c >= 0 ? 'up' : 'dn') + '">' + (c.c >= 0 ? '▲' : '▼') + '</span><span>' + c.t + '</span><span class="v">' + esc(c.txt) + '</span></li>').join('') + '</ul>'
+    + '<p class="small" style="margin:6px 0 0">▲는 점수를 올린 것, ▼는 내린 것이에요. 어떤 데이터를 얼마나 믿을지는 관심종목 전체의 과거 ' + MODEL.n.toLocaleString() + '일을 보고 정했어요.</p>'
+    + (v ? '<p class="small" style="margin:6px 0 0"><b>믿을 만한지 시험:</b> 최근 30% 기간을 떼어 두고 나머지로만 배운 뒤 시험해 보니, 점수 상위 20%인 날은 ' + Math.round(v.top * 100) + '%, 하위 20%인 날은 ' + Math.round(v.bot * 100) + '%가 ' + hz + ' 뒤 올랐어요 (전체 ' + Math.round(v.all * 100) + '%). ' + (v.top - v.bot >= 0.1 ? '점수가 꽤 도움이 됐어요.' : v.top - v.bot >= 0.04 ? '점수가 조금 도움이 됐어요.' : v.top - v.bot <= -0.04 ? '이 기간에는 오히려 반대로 맞았어요. 지금 고른 기간에선 점수를 믿기 어려워요.' : '이 기간에는 점수 효과가 약했어요. 참고로만 보세요.') + '</p>' : '')
+    + '</div>';
+  const rows = m.bins.map(g => '<tr' + (g.n < 30 ? ' style="opacity:.5"' : '') + (m.score >= g.lo && (m.score < g.hi || g.hi === 100) ? ' class="on"' : '') + '><td>' + g.lo + '-' + g.hi + '점' + (m.score >= g.lo && (m.score < g.hi || g.hi === 100) ? ' ← 오늘' : '') + '</td><td>' + (g.w == null ? '-' : Math.round(g.w * 100) + '%') + '</td><td class="' + cls(g.f || 0) + '">' + (g.f == null ? '-' : pct(g.f, 0)) + '</td><td>' + g.n + '</td></tr>').join('');
+  h += '<div class="sec"><p class="lbl"><b>점수별 과거 승률</b><span>이 종목 · ' + hz + ' 뒤 기준</span></p><div class="scroll"><table><thead><tr><th>점수</th><th>오른 비율</th><th>평균 수익</th><th>날 수</th></tr></thead><tbody>' + rows + '</tbody></table></div><p class="small" style="margin:6px 0 0">날 수가 30일 미만이면 흐리게 보여요.</p></div>';
+  return h;
+}
+function holdCard(it, a, dr) {
+  const h = S.hold[it.id] || {}, ccy = it.src === 'upbit' ? '원' : '달러', P = priceOf(it, a), inf = dr && dr.info;
+  return '<div class="sec"><p class="lbl"><b>내 보유</b><span>' + (inf ? '수익 <b class="' + cls(inf.pl || 0) + '">' + (inf.pl == null ? '-' : pct(inf.pl)) + '</b> · ' + ccy + ' 자산 중 비중 ' + Math.round(inf.w * 100) + '%' : '입력하면 방향에 반영돼요') + '</span></p>'
+    + '<div class="hold"><label>평단가<input id="hAvg" type="number" inputmode="decimal" step="any" min="0" value="' + (h.avg || '') + '" placeholder="산 평균 가격"></label><label>보유 수량<input id="hQty" type="number" inputmode="decimal" step="any" min="0" value="' + (h.qty || '') + '" placeholder="0"></label></div>'
+    + '<p style="margin:8px 0 0"><button class="btn pri" id="hSave">저장</button> <span class="small" id="hMsg">남은 ' + ccy + ' 현금은 설정에서 넣어요 (지금 ' + (it.src === 'upbit' ? '₩' + (+S.cash.krw || 0).toLocaleString('ko-KR') : '$' + (+S.cash.usd || 0).toLocaleString('en-US')) + ')</span></p></div>';
+}
+function bindHold(it) {
+  if (!$('hSave')) return;
+  $('hSave').onclick = () => { const avg = parseFloat($('hAvg').value), qty = parseFloat($('hQty').value); if ((avg && avg < 0) || (qty && qty < 0)) { $('hMsg').textContent = '0보다 큰 숫자를 넣어 주세요.'; return; } if (!qty) delete S.hold[it.id]; else S.hold[it.id] = { avg: avg || 0, qty }; LS.set('hold', S.hold); renderList(); renderDetail(); };
+}
 function renderDetail() {
   const it = S.list.find(x => x.id === S.sel) || S.list[0], el = $('detail');
   if (!it) { el.innerHTML = '<div class="empty"><h2>관심종목이 없어요</h2><p class="small">설정에서 종목을 추가해 주세요.</p></div>'; return; }
@@ -788,18 +1030,16 @@ function renderDetail() {
   if (a.err) { el.innerHTML = '<div class="empty"><h2>' + esc(it.sym) + ' 가격을 받지 못했어요</h2><p>' + esc(a.err) + '</p><button class="btn" id="bDel">관심종목에서 빼기</button></div>'; $('bDel').onclick = () => delItem(it.id); return; }
   if (!a.st) { el.innerHTML = '<div class="empty"><h2>' + esc(it.sym) + ' 받는 중</h2></div>'; return; }
   const r = a.r, sc = a.st.sc, p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, P = Core.P;
-  const ac = action(it, a);
-  let h = '<div class="hd"><div><h2>' + esc(nameOf(it)) + '</h2><span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></div>'
-    + '<div class="big"><span class="lab big ' + ac.lab + '">' + ac.lab + '</span></div></div>'
-    + '<p class="act ' + ac.lab + '">' + ac.line + '</p>';
-  if (r.error) { el.innerHTML = h + '<div class="sec">' + esc(r.error) + '</div>'; return; }
-  h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>흐름선</span>' + (r.pos ? '<span class="lg"><i style="background:var(--dn)"></i>파는 선</span>' : '') + '<span class="lg" style="color:var(--up)">▲ BUY</span><span class="lg" style="color:var(--dn)">▼ SELL</span></span>'
+  let h = '<div class="hd"><div><h2>' + esc(nameOf(it)) + '</h2><span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></div></div>';
+  h += scoreTop(it, a);
+  if (r.error) { el.innerHTML = h + '<div class="sec">' + esc(r.error) + '</div>'; bindHold(it); return; }
+  h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>흐름선</span>' + (r.pos ? '<span class="lg"><i style="background:var(--dn)"></i>파는 선</span>' : '') + '<span class="lg" style="color:var(--up)">▲ 규칙 매수</span><span class="lg" style="color:var(--dn)">▼ 규칙 매도</span></span>'
     + '<span class="seg" id="rng">' + [[126, '6개월'], [252, '1년'], [756, '3년'], [0, '전체']].map(([v, t]) => '<button data-v="' + v + '" class="' + (S.range === v ? 'on' : '') + '">' + t + '</button>').join('') + '</span></p>'
     + '<div class="fig"><canvas id="cvP" aria-label="가격 차트"></canvas></div>'
-    + '<p style="margin:12px 0 0">과거 ' + r.yrs.toFixed(1) + '년 동안 이대로 했다면 <b class="' + cls(r.ret) + '">' + pct(r.ret, 0) + '</b><br><span class="small">그냥 들고 있었으면 ' + pct(r.bh, 0) + ' · 가장 많이 빠졌을 때 ' + pct(r.mdd, 0) + ' (그냥 들고 있었으면 ' + pct(r.bhMdd, 0) + ')</span></p></div>'
-    + '<details class="more" id="more"' + (S.moreOpen ? ' open' : '') + '><summary>자세히 보기 (점수·조건·과거 기록)</summary>'
-    + '<div class="sec"><p class="lbl"><b>매수 점수 ' + (sc ? sc.score : '-') + '</b><span>' + NM(a.sk) + ' 규칙' + (a.auto ? ' (자동 선택)' : '') + ' · ' + esc(a.lastD) + ' 종가 기준</span></p></div>'
-    + sayBox(it, a) + accBox(it, a);
+    + '</div>'
+    + '<details class="more" id="more"' + (S.moreOpen ? ' open' : '') + '><summary>참고: 정해진 규칙대로 사고팔았다면</summary>'
+    + '<div class="sec"><p style="margin:0">과거 ' + r.yrs.toFixed(1) + '년 동안 ' + NM(a.sk) + ' 규칙대로 했다면 <b class="' + cls(r.ret) + '">' + pct(r.ret, 0) + '</b><br><span class="small">그냥 들고 있었으면 ' + pct(r.bh, 0) + ' · 가장 많이 빠졌을 때 ' + pct(r.mdd, 0) + ' (그냥 들고 있었으면 ' + pct(r.bhMdd, 0) + '). 차트의 ▲▼가 이 규칙으로 사고판 날이에요. 이 규칙은 위의 점수와 따로 움직여요.</span></p></div>'
+    + sayBox(it, a);
   if (sc) {
     const li = x => '<li><span class="ic ' + (x.ok ? 'up' : '') + '"' + (x.ok ? '' : ' style="color:var(--mut)"') + '>' + (x.ok ? '✓' : '·') + '</span><span>' + x.t + '</span><span class="v">' + esc(x.v) + ' · ' + x.p + '</span></li>';
     const grp = (k, g) => '<p class="grp">' + NM(k) + ' 조건 · ' + Math.round(g.pts) + '점</p><ul class="chk">' + g.items.map(li).join('') + '</ul>';
@@ -811,7 +1051,6 @@ function renderDetail() {
       + (safe.length ? '<p class="grp">안전장치 · 점수와 별개로, 하나라도 걸리면 새로 사지 않아요</p><ul class="chk">' + safe.map(li).join('') + '</ul>' : '')
       + '<p class="small" style="margin:4px 0 0">과열 지수는 0-100 사이로, 낮을수록 최근에 많이 떨어진 상태예요. "칸"은 이 종목이 하루에 평소 움직이는 폭이에요.</p></div>';
   }
-  h += accSection(it, a);
   const row = (k) => { const x = a.res[k]; return '<tr class="' + (k === a.sk ? 'on' : '') + '"><td>' + NM(k) + (k === a.sk ? ' ✓' : '') + '</td>' + (x.error ? '<td colspan="6">기록 부족</td>' : '<td class="' + cls(x.ret) + '">' + pct(x.ret, 0) + '</td><td>' + pct(x.cagr) + '</td><td class="dn">' + pct(x.mdd, 0) + '</td><td>' + Math.round(x.win * 100) + '%</td><td>' + x.n + '</td><td>' + Math.round(x.expo * 100) + '%</td>') + '</tr>'; };
   h += '<div class="sec"><p class="lbl"><b>규칙 비교</b><span class="seg" id="pre">' + [['auto', '자동'], ['dip', '떨어질 때'], ['brk', '오를 때'], ['mix', '둘 다']].map(([v, t]) => '<button data-v="' + v + '" class="' + (it.strat === v ? 'on' : '') + '">' + t + '</button>').join('') + '</span></p>'
     + '<div class="scroll"><table><thead><tr><th>규칙</th><th>총수익</th><th>1년 평균</th><th>최악 손실</th><th>이긴 비율</th><th>매매</th><th>투자 기간</th></tr></thead><tbody>' + row('dip') + row('brk') + row('mix')
@@ -861,10 +1100,11 @@ function renderDetail() {
   h += '</details>';
   el.innerHTML = h;
   $('more').addEventListener('toggle', () => { S.moreOpen = $('more').open; drawAll(); });
+  bindHold(it);
   el.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.range = +b.dataset.v; LS.set('range', S.range); renderDetail(); });
   el.querySelectorAll('#pre button').forEach(b => b.onclick = () => { it.strat = b.dataset.v; LS.set('list', S.list); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); renderVerify(); });
   $('bDel').onclick = () => delItem(it.id);
-  if ($('bEarn')) $('bEarn').onclick = () => { S.earn[it.id] = parseDates($('iEarn').value).join('\n'); LS.set('earn', S.earn); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); renderVerify(); };
+  if ($('bEarn')) $('bEarn').onclick = () => { S.earn[it.id] = parseDates($('iEarn').value).join('\n'); LS.set('earn', S.earn); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); buildModel(); renderList(); renderDetail(); renderVerify(); };
   drawAll();
 }
 
@@ -930,7 +1170,7 @@ function drawAll() {
 
 function openPanel(id) {
   ['setPanel', 'alertPanel'].forEach(p => $(p).hidden = p !== id ? true : !$(p).hidden);
-  if (id === 'setPanel' && !$('setPanel').hidden) { $('iKey').value = S.key; $('iCost').value = S.cost; $('iFear').checked = S.fearOn; $('iRisk').value = String(S.risk); $('iEarnOn').checked = S.earnOn; }
+  if (id === 'setPanel' && !$('setPanel').hidden) { $('iKey').value = S.key; $('iCost').value = S.cost; $('iFear').checked = S.fearOn; $('iKrw').value = S.cash.krw || ''; $('iUsd').value = S.cash.usd || ''; $('iRisk').value = String(S.risk); $('iEarnOn').checked = S.earnOn; }
   if (!$(id).hidden) $(id).scrollIntoView({ block: 'nearest' });
 }
 function delItem(id) { S.list = S.list.filter(x => x.id !== id); LS.set('list', S.list); delete R[id]; S.sel = S.list.length ? S.list[0].id : ''; LS.set('sel', S.sel); renderList(); renderDetail(); renderVerify(); }
@@ -952,6 +1192,7 @@ $('bKeySave').onclick = () => {
   refresh(false);
 };
 $('iCost').onchange = () => { const v = parseFloat($('iCost').value); if (isFinite(v) && v >= 0 && v <= 2) { S.cost = v; LS.set('cost', v); reanalyze(); } else $('iCost').value = S.cost; };
+$('bCash').onclick = () => { S.cash = { krw: Math.max(0, parseFloat($('iKrw').value) || 0), usd: Math.max(0, parseFloat($('iUsd').value) || 0) }; LS.set('cash', S.cash); $('bCash').textContent = '저장됨'; setTimeout(() => $('bCash').textContent = '현금 저장', 1500); renderList(); renderDetail(); };
 $('iRisk').onchange = () => { S.risk = +$('iRisk').value; LS.set('risk', S.risk); reanalyze(); };
 $('iFear').onchange = () => { S.fearOn = $('iFear').checked; LS.set('fearOn', S.fearOn); if (S.fearOn) refresh(false); else reanalyze(); };
 $('iEarnOn').onchange = () => { S.earnOn = $('iEarnOn').checked; LS.set('earnOn', S.earnOn); reanalyze(); };
@@ -985,7 +1226,7 @@ $('iCsv').onchange = async () => {
 let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(drawAll, 80); }).observe($('detail'));
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll); } catch (e) {}
 setInterval(() => refresh(false), 10 * 6e4);
-renderUse(); renderList(); renderAlerts();
+renderUse(); renderHz(); renderList(); renderAlerts();
 if (!S.key && S.list.some(x => x.src === 'us')) openPanel('setPanel');
 refresh(false);
 }
