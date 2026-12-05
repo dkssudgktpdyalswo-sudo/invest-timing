@@ -62,6 +62,8 @@ button,input,select{font:inherit;color:inherit}
 .panel label{display:grid;gap:4px;font-size:13px;color:var(--sub)}
 .panel input,.panel select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px}
 .inl{display:flex;gap:8px;flex-wrap:wrap}.inl>*{flex:1 1 120px}
+.panel label.tog{display:flex;align-items:flex-start;gap:10px;cursor:pointer;color:var(--sub)}.panel label.tog b{color:var(--ink);font-weight:500}
+.panel .tog input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none;accent-color:var(--ink)}
 </style>
 <main class="wrap">
   <aside class="col">
@@ -76,6 +78,8 @@ button,input,select{font:inherit;color:inherit}
         <label>매매 비용 (한 번 사거나 팔 때, 수수료 포함 %)
           <input id="iCost" type="number" step="0.01" min="0" max="2" inputmode="decimal">
         </label>
+        <label class="tog"><input id="iFear" type="checkbox"> <span><b>공포 지수 필터</b><br>시장 공포가 클 때 새로 사지 않고 매도선을 바짝 붙여요</span></label>
+        <label class="tog"><input id="iEarnOn" type="checkbox"> <span><b>실적 발표 전 사지 않기</b><br>발표 3거래일 전부터 발표일까지 새로 사지 않아요</span></label>
       </div>
       <div class="sec"><p class="lbl"><b>종목 추가</b></p>
         <div class="panel" style="padding:0">
@@ -145,7 +149,7 @@ details ul{margin:6px 0 0;padding-left:20px;font-size:14px}details li{margin:4px
 
 <script id="core">
 var Core = (function () {
-  var P = { long: 200, slopeN: 20, mid: 50, short: 20, rsiN: 14, dipRsi: 40, rsi2: 10, bbN: 20, bbK: 2, dropK: 2, pullWin: 5, brkN: 55, volN: 20, volK: 1.3, extK: 4, stopK: 2.5, trailK: 3, gapK: 1 };
+  var P = { long: 200, slopeN: 20, mid: 50, short: 20, rsiN: 14, dipRsi: 40, rsi2: 10, bbN: 20, bbK: 2, dropK: 2, pullWin: 5, brkN: 55, volN: 20, volK: 1.3, extK: 4, stopK: 2.5, trailK: 3, fearTrailK: 2, gapK: 1 };
   var STRATS = {
     dip: { key: 'dip', name: '떨어질 때 사기', short: '떨어질 때' },
     brk: { key: 'brk', name: '오를 때 올라타기', short: '오를 때' },
@@ -210,10 +214,52 @@ var Core = (function () {
     for (var i = P.long + P.slopeN; i < b.length; i++) if (I.smaL[i - P.slopeN] != null && I.hh[i] != null && I.atr[i] != null && I.bbL[i] != null && I.rsi[i] != null) return i;
     return -1;
   }
-  function backtest(b, sk, cost, mk) {
-    var I = ind(b), n = b.length, start = startIdx(b, I);
+  /* 다른 종목 값을 날짜에 맞춰 붙임 (그날 또는 그 전 가장 가까운 날) */
+  function alignVal(b, ob, f) {
+    var out = new Array(b.length).fill(null), j = -1;
+    if (!ob || !ob.length) return out;
+    for (var i = 0; i < b.length; i++) { while (j + 1 < ob.length && ob[j + 1].d <= b[i].d) j++; out[i] = j >= 0 ? f(j) : null; }
+    return out;
+  }
+  /* 최근 n일 실제 흔들림(연 환산 %) */
+  function rvol(c, n, ann) {
+    var o = new Array(c.length).fill(null);
+    for (var i = n; i < c.length; i++) { var s = 0, s2 = 0; for (var j = i - n + 1; j <= i; j++) { var r = Math.log(c[j] / c[j - 1]); s += r; s2 += r * r; } var m = s / n; o[i] = Math.sqrt(Math.max(0, s2 / n - m * m)) * Math.sqrt(ann) * 100; }
+    return o;
+  }
+  /* 공포 지수: VIX가 있으면 VIX>30, 없으면 QQQ 20일 흔들림>30%. 코인은 비트코인 20일 흔들림>80% 또는 VIX>30 */
+  var FEAR = { vix: 30, qqq: 30, btc: 80 };
+  function fearSeries(b, coin, vix, qqq, btc) {
+    var vv = vix ? alignVal(b, vix, function (j) { return vix[j].c; }) : null, out = new Array(b.length).fill(null), src = null;
+    var px = null;
+    if (coin) { if (btc) { var bv = rvol(btc.map(function (x) { return x.c; }), 20, 365); px = alignVal(b, btc, function (j) { return bv[j]; }); src = '비트코인 흔들림'; } }
+    else if (!vix && qqq) { var qv = rvol(qqq.map(function (x) { return x.c; }), 20, 252); px = alignVal(b, qqq, function (j) { return qv[j]; }); src = '나스닥 흔들림'; }
+    if (vix) src = coin && px ? 'VIX + 비트코인 흔들림' : 'VIX';
+    if (!vv && !px) return null;
+    for (var i = 0; i < b.length; i++) {
+      var f = null;
+      if (vv && vv[i] != null) f = vv[i] > FEAR.vix;
+      if (px && px[i] != null) f = (f === true) || px[i] > (coin ? FEAR.btc : FEAR.qqq);
+      out[i] = f;
+    }
+    return { arr: out, src: src, vix: vv ? vv[b.length - 1] : null, px: px ? px[b.length - 1] : null, line: vv && !coin ? FEAR.vix : (coin ? FEAR.btc : FEAR.qqq) };
+  }
+  /* 실적 발표: 사는 날(신호 다음 날)이 발표일 3거래일 전부터 발표일 사이면 막음 */
+  function weekdaysBetween(a, z) { var d = new Date(a + 'T00:00:00Z'), e = new Date(z + 'T00:00:00Z'), n = 0; while (d <= e) { var w = d.getUTCDay(); if (w !== 0 && w !== 6) n++; d.setUTCDate(d.getUTCDate() + 1); } return n; }
+  function earnBlock(b, dates) {
+    var out = new Array(b.length).fill(false); if (!dates || !dates.length) return out;
+    var last = b[b.length - 1].d;
+    dates.forEach(function (e) {
+      if (e <= last) { var k = -1; for (var i = 0; i < b.length; i++) if (b[i].d >= e) { k = i; break; } if (k < 0) return; for (var j = Math.max(0, k - 4); j <= k - 1; j++) out[j] = true; }
+      else { var nx = new Date(last + 'T00:00:00Z'); nx.setUTCDate(nx.getUTCDate() + 1); if (weekdaysBetween(nx.toISOString().slice(0, 10), e) <= 4) out[b.length - 1] = true; }
+    });
+    return out;
+  }
+  function backtest(b, sk, cost, mk, opt) {
+    opt = opt || {};
+    var I = ind(b), n = b.length, start = startIdx(b, I), fear = opt.fear || null, earn = opt.earn || null;
     if (start < 0 || n - start < 40) return { error: '가격 기록이 ' + n + '일치라 짧아요. 최소 ' + (P.long + P.slopeN + 40) + '일이 필요해요.', I: I, sk: sk };
-    var cash = 1, pos = null, pend = null, sig = null, why = '', lastPull = -1e9, lastExit = -1, gaps = 0, trades = [], eq = [], marks = [], stops = new Array(n).fill(null);
+    var cash = 1, pos = null, pend = null, sig = null, why = '', lastPull = -1e9, lastExit = -1, gaps = 0, bFear = 0, bEarn = 0, blocked = null, trades = [], eq = [], marks = [], stops = new Array(n).fill(null);
     function sell(i, price, reason) {
       var proceeds = pos.sh * price * (1 - cost);
       trades.push({ inI: pos.i, outI: i, inD: b[pos.i].d, outD: b[i].d, entry: pos.px, exit: price, ret: proceeds / pos.cost - 1, why: reason, how: pos.how, days: i - pos.i });
@@ -229,9 +275,11 @@ var Core = (function () {
       if (pos && x.l <= pos.stop) sell(i, Math.min(x.o, pos.stop), pos.stop > pos.px ? '수익 지키기' : '손절');
       var C = cond(b, I, i, mk);
       if (C.pulled) lastPull = i;
+      var scared = !!(fear && fear[i]);
+      if (i === n - 1) blocked = null;
       if (pos) {
         pos.hi = Math.max(pos.hi, x.c);
-        pos.stop = Math.max(pos.stop, pos.hi - P.trailK * C.a);
+        pos.stop = Math.max(pos.stop, pos.hi - (scared ? P.fearTrailK : P.trailK) * C.a);
         stops[i] = pos.stop;
         if (!C.trend) { pend = 'sell'; why = '장기 흐름 꺾임'; }
       } else if (i !== lastExit) {
@@ -239,6 +287,8 @@ var Core = (function () {
         var dipS = C.trend && C.rising && mOk && i - lastPull <= P.pullWin && C.confirm;
         var brkS = C.trend && mOk && C.brk && C.volOk && C.notExt;
         var go = sk === 'dip' ? dipS : sk === 'brk' ? brkS : (dipS || brkS);
+        if (go && scared) { bFear++; go = false; if (i === n - 1) blocked = 'fear'; }
+        else if (go && earn && earn[i]) { bEarn++; go = false; if (i === n - 1) blocked = 'earn'; }
         if (go) { pend = 'buy'; sig = { c: x.c, a: C.a, how: (sk === 'brk' || (sk === 'mix' && brkS)) ? '최고가 돌파' : '떨어졌다 반등' }; }
       }
       eq.push(cash + (pos ? pos.sh * x.c : 0));
@@ -252,7 +302,7 @@ var Core = (function () {
     var held = 0; trades.forEach(function (t) { held += t.days; }); if (pos) held += last - pos.i + 1;
     var k = Math.floor((n - start) * 0.6), cg = function (f) { return yrs > 0 ? Math.pow(Math.max(f, 1e-9), 1 / yrs) - 1 : 0; };
     return {
-      sk: sk, I: I, start: start, eq: eq, bhc: bhc, marks: marks, stops: stops, trades: trades, pend: pend, why: why, sig: pend === 'buy' ? sig : null, gaps: gaps,
+      sk: sk, I: I, start: start, eq: eq, bhc: bhc, marks: marks, stops: stops, trades: trades, pend: pend, why: why, sig: pend === 'buy' ? sig : null, gaps: gaps, bFear: bFear, bEarn: bEarn, blocked: blocked, scared: !!(fear && fear[n - 1]),
       pos: pos ? { inD: b[pos.i].d, entry: pos.px, stop: pos.stop, hi: pos.hi, how: pos.how, ret: pos.sh * b[last].c * (1 - cost) / pos.cost - 1, days: last - pos.i } : null,
       ret: fin - 1, cagr: cg(fin), mdd: mdd(eq), bh: bh, bhCagr: cg(bh + 1), bhMdd: mdd(bhc), yrs: yrs,
       win: trades.length ? wins.length / trades.length : 0, n: trades.length, avgW: avg(wins), avgL: avg(losses),
@@ -298,6 +348,8 @@ var Core = (function () {
     if (r.pend === 'buy') st = { key: 'buy', label: '매수 신호' };
     else if (r.pos && r.pend === 'sell') st = { key: 'sell', label: '매도 신호' };
     else if (r.pos) st = { key: 'hold', label: '보유 중' };
+    else if (r.blocked === 'earn') st = { key: 'wait', label: '실적 발표 대기' };
+    else if (r.blocked === 'fear') st = { key: 'wait', label: '공포 구간 대기' };
     else if (sc && sc.C.trend && sc.score >= 60) st = { key: 'watch', label: '매수 관심' };
     else st = { key: 'wait', label: '기다리기' };
     st.sc = sc; return st;
@@ -323,7 +375,7 @@ var Core = (function () {
     return clean(bars);
   }
   function clean(b) { var m = new Map(); b.forEach(function (x) { if (x && x.d && isFinite(x.c) && x.c > 0) m.set(x.d, x); }); return Array.from(m.values()).sort(function (a, c) { return a.d < c.d ? -1 : a.d > c.d ? 1 : 0; }); }
-  return { P: P, STRATS: STRATS, ind: ind, align: align, backtest: backtest, rank: rank, bhRank: bhRank, score: score, status: status, parseCSV: parseCSV, clean: clean, rsi: rsi, atr: atr, sma: sma, mdd: mdd };
+  return { P: P, FEAR: FEAR, STRATS: STRATS, ind: ind, align: align, alignVal: alignVal, rvol: rvol, fearSeries: fearSeries, earnBlock: earnBlock, weekdaysBetween: weekdaysBetween, backtest: backtest, rank: rank, bhRank: bhRank, score: score, status: status, parseCSV: parseCSV, clean: clean, rsi: rsi, atr: atr, sma: sma, mdd: mdd };
 })();
 </script>
 
@@ -338,7 +390,17 @@ const LS = {
 const SRC = { us: '미국 주식', upbit: '업비트', binance: '바이낸스', csv: '파일' };
 const MKT = { us: { id: 'us:QQQ', sym: 'QQQ', src: 'us', name: '나스닥 100 (QQQ)' }, upbit: { id: 'upbit:KRW-BTC', sym: 'KRW-BTC', src: 'upbit', name: '비트코인 (업비트)' }, binance: { id: 'binance:BTCUSDT', sym: 'BTCUSDT', src: 'binance', name: '비트코인 (바이낸스)' } };
 const DEF = [{ id: 'us:IREN', sym: 'IREN', src: 'us', strat: 'auto' }, { id: 'upbit:KRW-BTC', sym: 'KRW-BTC', src: 'upbit', strat: 'auto' }, { id: 'binance:ETHUSDT', sym: 'ETHUSDT', src: 'binance', strat: 'auto' }, { id: 'us:NVDA', sym: 'NVDA', src: 'us', strat: 'auto' }];
-const S = { key: LS.get('key', ''), cost: LS.get('cost', 0.1), list: LS.get('list', null), alerts: LS.get('alerts', []), last: LS.get('last', {}), sel: LS.get('sel', 'us:IREN'), range: LS.get('range', 252), liveT: {} };
+const S = { key: LS.get('key', ''), cost: LS.get('cost', 0.1), list: LS.get('list', null), alerts: LS.get('alerts', []), last: LS.get('last', {}), sel: LS.get('sel', 'us:IREN'), range: LS.get('range', 252), liveT: {}, fearOn: LS.get('fearOn', true), earnOn: LS.get('earnOn', true), earn: LS.get('earn', null) };
+/* 무료 시세에는 실적 발표일이 없어서 미리 넣어 둠 (마지막 줄은 예상일) */
+const DEF_EARN = {
+  'us:IREN': '2023-09-13\n2024-02-15\n2024-05-15\n2024-08-28\n2024-11-26\n2025-02-12\n2025-05-14\n2025-08-28\n2025-11-06\n2026-02-05\n2026-05-07\n2026-08-27\n2026-11-05\n2027-02-04',
+  'us:NVDA': '2022-02-16\n2022-05-25\n2022-08-24\n2022-11-16\n2023-02-22\n2023-05-24\n2023-08-23\n2023-11-21\n2024-02-21\n2024-05-22\n2024-08-28\n2024-11-20\n2025-02-26\n2025-05-28\n2025-08-27\n2025-11-19\n2026-02-25\n2026-11-17\n2027-02-24'
+};
+if (!S.earn) { S.earn = Object.assign({}, DEF_EARN); LS.set('earn', S.earn); }
+const parseDates = s => [...new Set(String(s || '').split(/[\s,]+/).map(x => x.trim().replace(/[./]/g, '-')).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !isNaN(Date.parse(x))))].sort();
+const VIX = { id: 'us:VIX', sym: 'VIX', src: 'us' };
+function todayStr() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function nextEarn(id) { const t = todayStr(); return parseDates(S.earn[id]).find(d => d >= t) || null; }
 if (!S.list) S.list = DEF.slice();
 if (LS.get('ver', 1) < 2) { DEF.forEach(d => { if (!S.list.some(x => x.id === d.id)) S.list.push(Object.assign({}, d)); }); S.list.forEach(x => { if (!x.strat) x.strat = 'auto'; delete x.preset; }); LS.set('list', S.list); LS.set('ver', 2); }
 const MEM = {}, MK = {}, R = {}, LIVE = {};
@@ -468,14 +530,26 @@ function analyze(it, d) {
   const bars = done(d);
   const mkD = it.src === 'csv' ? null : MK[it.src];
   const mk = mkD ? Core.align(bars, done(mkD)) : null;
+  const coin = it.src === 'upbit' || it.src === 'binance', stock = !coin;
+  const fs = Core.fearSeries(bars, coin, MK.vix ? done(MK.vix) : null, MK.us ? done(MK.us) : null, coin && MK[it.src] ? done(MK[it.src]) : null);
+  const dates = stock ? parseDates(S.earn[it.id]) : [];
+  const ea = dates.length ? Core.earnBlock(bars, dates) : null;
+  const opt = { fear: S.fearOn && fs ? fs.arr : null, earn: S.earnOn ? ea : null };
   const cost = S.cost / 100, res = {};
-  ['dip', 'brk', 'mix'].forEach(k => res[k] = Core.backtest(bars, k, cost, mk));
+  ['dip', 'brk', 'mix'].forEach(k => res[k] = Core.backtest(bars, k, cost, mk, opt));
   let sk = it.strat;
   if (sk === 'auto' || !res[sk]) sk = ['dip', 'brk', 'mix'].reduce((a, k) => Core.rank(res[k]) > Core.rank(res[a]) ? k : a, 'mix');
   const r = res[sk];
+  const eff = [];
+  if (!r.error) {
+    eff.push({ k: 'none', t: '안전장치 없이', r: Core.backtest(bars, sk, cost, mk, {}), on: !opt.fear && !opt.earn });
+    if (fs) eff.push({ k: 'fear', t: '공포 지수만', r: Core.backtest(bars, sk, cost, mk, { fear: fs.arr }), on: !!opt.fear && !opt.earn });
+    if (ea) eff.push({ k: 'earn', t: '실적 발표만', r: Core.backtest(bars, sk, cost, mk, { earn: ea }), on: !opt.fear && !!opt.earn });
+    if (fs && ea) eff.push({ k: 'both', t: '둘 다', r: Core.backtest(bars, sk, cost, mk, { fear: fs.arr, earn: ea }), on: !!opt.fear && !!opt.earn });
+  }
   const st = r.error ? { key: 'err', label: '기록 부족' } : Core.status(r, bars, mk);
   const lastRaw = d.raw[d.raw.length - 1], prev = bars[bars.length - 2];
-  return { bars, mk, res, sk, auto: it.strat === 'auto', r, st, close: bars[bars.length - 1].c, lastD: bars[bars.length - 1].d, last: lastRaw, prevC: d.partial ? bars[bars.length - 1].c : (prev ? prev.c : null), at: d.at, mkName: mkD && it.src !== 'csv' ? MKT[it.src].name : null };
+  return { bars, mk, res, sk, auto: it.strat === 'auto', r, st, fs, dates, ea, eff, opt, close: bars[bars.length - 1].c, lastD: bars[bars.length - 1].d, last: lastRaw, prevC: d.partial ? bars[bars.length - 1].c : (prev ? prev.c : null), at: d.at, mkName: mkD && it.src !== 'csv' ? MKT[it.src].name : null };
 }
 function priceOf(it, a) { const L = LIVE[it.id]; if (L && L.t > Date.now() - 36e5 * 6) return L.p; return a.last ? a.last.c : a.close; }
 
@@ -534,7 +608,11 @@ async function refresh(force) {
   try {
     $('upd').textContent = '확인 중';
     const kinds = [...new Set(S.list.map(x => x.src))].filter(s => MKT[s]);
+    if (S.key && S.fearOn && !kinds.includes('us')) kinds.push('us');
     for (const k of kinds) { try { MK[k] = await loadDaily(MKT[k]); } catch (e) { MK[k] = readBars(MKT[k].id); } }
+    if (S.key && S.fearOn && !(LS.get('vixNA', 0) > Date.now())) {
+      try { MK.vix = await loadDaily(VIX); } catch (e) { MK.vix = readBars(VIX.id); if (e.message !== 'NOKEY' && !MK.vix) LS.set('vixNA', Date.now() + 7 * 864e5); }
+    } else MK.vix = readBars(VIX.id);
     for (const it of S.list) {
       R[it.id] = Object.assign({}, R[it.id], { loading: true }); renderList();
       try { R[it.id] = analyze(it, await loadDaily(it)); checkAlert(it, R[it.id]); }
@@ -574,11 +652,24 @@ function keyGuide(it) {
 const metric = (l, v, s, c) => '<div class="m"><span>' + l + '</span><b class="' + (c || '') + '">' + v + '</b>' + (s ? '<i>' + s + '</i>' : '') + '</div>';
 const NM = k => Core.STRATS[k].name;
 
+function fearText(fs) {
+  if (!fs) return '';
+  if (fs.vix != null) return 'VIX ' + fs.vix.toFixed(1) + (fs.px != null ? ' · 비트코인 흔들림 ' + Math.round(fs.px) + '%' : '');
+  return fs.src + ' ' + (fs.px != null ? Math.round(fs.px) + '%' : '-');
+}
+function earnNote(it, a) {
+  const e = nextEarn(it.id); if (!e) return '';
+  const n = Core.weekdaysBetween(todayStr(), e);
+  return n <= 5 ? '<br>실적 발표가 <b>' + esc(e) + '</b>(약 ' + n + '거래일 뒤)예요. 발표 다음 날 크게 움직일 수 있어요.' : '';
+}
 function sayBox(it, a) {
   const r = a.r, P = Core.P, p = priceOf(it, a);
+  if (r.blocked === 'fear' && !r.pos) return '<p class="say">다른 조건은 맞았지만 <b>시장 공포가 커서</b>(' + esc(fearText(a.fs)) + ') 새로 사지 않아요. 공포가 가라앉은 뒤 조건이 다시 맞으면 신호가 떠요.</p>';
+  if (r.blocked === 'earn' && !r.pos) return '<p class="say">다른 조건은 맞았지만 <b>실적 발표(' + esc(nextEarn(it.id) || '') + ')가 코앞</b>이라 사지 않아요. 발표가 지나고 조건이 다시 맞으면 신호가 떠요.</p>';
   if (a.st.key === 'buy') return '<p class="say buy"><b>조건이 모두 맞았어요 (' + esc(r.sig.how) + ').</b> 규칙대로라면 다음 거래일 시가에 사요. 단, 시가가 오늘 종가보다 ' + esc(money(P.gapK * r.sig.a, it.src)) + ' 넘게 높게 시작하면 쫓아 사지 않고 건너뛰어요. 처음 매도선은 산 가격에서 ' + esc(money(P.stopK * r.sig.a, it.src)) + ' 아래예요.</p>';
   if (a.st.key === 'sell') return '<p class="say sell"><b>' + esc(r.why) + '.</b> 규칙대로라면 다음 거래일 시가에 팔아요. 지금 수익 ' + pct(r.pos.ret) + '.</p>';
-  if (r.pos) return '<p class="say hold">규칙대로라면 <b>' + esc(r.pos.inD) + '</b>에 ' + esc(money(r.pos.entry, it.src)) + '에 사서 들고 있는 중이에요 (' + pct(r.pos.ret) + ', ' + r.pos.days + '거래일). 매도선은 <b>' + esc(money(r.pos.stop, it.src)) + '</b>이고 지금보다 ' + pct(r.pos.stop / p - 1) + ' 아래예요. 오르면 매도선도 같이 올라가요.</p>';
+  if (r.pos) return '<p class="say hold">규칙대로라면 <b>' + esc(r.pos.inD) + '</b>에 ' + esc(money(r.pos.entry, it.src)) + '에 사서 들고 있는 중이에요 (' + pct(r.pos.ret) + ', ' + r.pos.days + '거래일). 매도선은 <b>' + esc(money(r.pos.stop, it.src)) + '</b>이고 지금보다 ' + pct(r.pos.stop / p - 1) + ' 아래예요. 오르면 매도선도 같이 올라가요.'
+    + (r.scared && a.opt.fear ? '<br>지금은 시장 공포가 커서 매도선을 평소보다 바짝(' + P.fearTrailK + '칸) 붙였어요.' : '') + earnNote(it, a) + '</p>';
   if (a.st.key === 'watch') return '<p class="say buy">살 자리에 가까워지고 있어요. 남은 조건이 맞는 날 매수 신호로 바뀌어요.</p>';
   const C = a.st.sc && a.st.sc.C;
   if (C && !C.trend) return '<p class="say">장기 흐름(' + esc(money(a.st.sc.smaL, it.src)) + ') 아래에 있어서 사지 않고 기다려요. 많이 떨어졌어도 흐름이 꺾인 종목은 더 떨어질 수 있어서예요.</p>';
@@ -606,8 +697,12 @@ function renderDetail() {
   if (sc) {
     const li = x => '<li><span class="ic ' + (x.ok ? 'up' : '') + '"' + (x.ok ? '' : ' style="color:var(--mut)"') + '>' + (x.ok ? '✓' : '·') + '</span><span>' + x.t + '</span><span class="v">' + esc(x.v) + ' · ' + x.p + '</span></li>';
     const grp = (k, g) => '<p class="grp">' + NM(k) + ' 조건 · ' + Math.round(g.pts) + '점</p><ul class="chk">' + g.items.map(li).join('') + '</ul>';
+    const safe = [];
+    if (a.fs) { const scared = a.fs.arr[a.fs.arr.length - 1]; safe.push({ ok: !scared, t: '시장 공포가 크지 않음', v: (a.opt.fear ? '' : '꺼짐 · ') + fearText(a.fs) + ' (기준 ' + a.fs.line + (a.fs.vix != null && !a.fs.px ? '' : '%') + ')', p: scared ? '공포' : '보통' }); }
+    if (it.src === 'us' || it.src === 'csv') { const e = nextEarn(it.id), n = e ? Core.weekdaysBetween(todayStr(), e) : null; safe.push({ ok: !e || n > 4, t: '실적 발표가 코앞이 아님', v: (a.opt.earn ? '' : '꺼짐 · ') + (e ? e + ' (약 ' + n + '거래일 뒤)' : '발표일 미입력'), p: e && n <= 4 ? '대기' : '괜찮음' }); }
     h += '<div class="sec"><p class="lbl"><b>오늘 조건</b><span>' + esc(a.lastD) + (a.mkName ? ' · 시장 기준: ' + esc(a.mkName) : '') + '</span></p>'
       + (a.sk === 'dip' ? grp('dip', sc.dip) : a.sk === 'brk' ? grp('brk', sc.brk) : grp('brk', sc.brk) + grp('dip', sc.dip))
+      + (safe.length ? '<p class="grp">안전장치 · 점수와 별개로, 하나라도 걸리면 새로 사지 않아요</p><ul class="chk">' + safe.map(li).join('') + '</ul>' : '')
       + '<p class="small" style="margin:4px 0 0">과열 지수는 0-100 사이로, 낮을수록 최근에 많이 떨어진 상태예요. "칸"은 이 종목이 하루에 평소 움직이는 폭이에요.</p></div>';
   }
   const row = (k) => { const x = a.res[k]; return '<tr class="' + (k === a.sk ? 'on' : '') + '"><td>' + NM(k) + (k === a.sk ? ' ✓' : '') + '</td>' + (x.error ? '<td colspan="6">기록 부족</td>' : '<td class="' + cls(x.ret) + '">' + pct(x.ret, 0) + '</td><td>' + pct(x.cagr) + '</td><td class="dn">' + pct(x.mdd, 0) + '</td><td>' + Math.round(x.win * 100) + '%</td><td>' + x.n + '</td><td>' + Math.round(x.expo * 100) + '%</td>') + '</tr>'; };
@@ -621,7 +716,22 @@ function renderDetail() {
     + '<li><b>오를 때 올라타기</b> · 최근 55일 최고가를 종가로 넘기고, 거래가 평소의 ' + P.volK + '배 이상이고, 20일 평균에서 4칸 넘게 벌어지지 않았으면 사요.</li>'
     + '<li><b>파는 법</b> · 처음 매도선은 산 가격에서 ' + P.stopK + '칸 아래. 오를 때마다 "가장 높았던 종가에서 ' + P.trailK + '칸 아래"로 매도선을 올려서 수익을 지켜요. 장기 흐름선 아래로 마감하면 다음 날 팔아요.</li>'
     + '<li><b>쫓아 사지 않기</b> · 신호 다음 날 시가가 1칸 넘게 높게 시작하면 건너뛰어요' + (r.gaps ? ' (이 종목은 ' + r.gaps + '번 건너뜀)' : '') + '.</li>'
+    + '<li><b>공포 지수</b> · 미국 공포 지수(VIX)가 ' + Core.FEAR.vix + '을 넘으면 새로 사지 않고, 들고 있는 종목은 매도선을 ' + P.fearTrailK + '칸으로 바짝 붙여요. VIX를 못 받으면 나스닥 100의 최근 20일 흔들림이 연 ' + Core.FEAR.qqq + '%를 넘을 때로 대신해요. 코인은 비트코인 20일 흔들림이 연 ' + Core.FEAR.btc + '%를 넘을 때도 공포로 봐요.</li>'
+    + '<li><b>실적 발표</b> · 사는 날이 실적 발표 3거래일 전부터 발표 당일 사이면 사지 않아요. 이미 들고 있으면 팔지는 않고 알려만 줘요.</li>'
     + '<li><b>계산 가정</b> · 사고팔 때마다 ' + S.cost + '% 비용, 장중에 매도선에 닿으면 그 가격(갭으로 더 낮게 시작하면 시가)에 판 것으로 봐요.</li></ul></details></div>';
+  if (a.eff.length > 1) {
+    h += '<div class="sec"><p class="lbl"><b>안전장치 효과</b><span>' + NM(a.sk) + ' 규칙 기준</span></p><div class="scroll"><table><thead><tr><th>안전장치</th><th>총수익</th><th>1년 평균</th><th>최악 손실</th><th>매매</th><th>막은 매수</th></tr></thead><tbody>'
+      + a.eff.map(e => { const x = e.r; return '<tr class="' + (e.on ? 'on' : '') + '"><td>' + e.t + (e.on ? ' ✓' : '') + '</td>' + (x.error ? '<td colspan="5">-</td>' : '<td class="' + cls(x.ret) + '">' + pct(x.ret, 0) + '</td><td>' + pct(x.cagr) + '</td><td class="dn">' + pct(x.mdd, 0) + '</td><td>' + x.n + '</td><td>' + (x.bFear + x.bEarn) + '</td>') + '</tr>'; }).join('')
+      + '</tbody></table></div><p class="small" style="margin:8px 0 0">✓가 지금 설정이에요. 안전장치를 켰는데 최악 손실이 줄지 않고 수익만 줄면 이 종목엔 맞지 않는 거예요. 설정에서 켜고 끌 수 있어요.'
+      + (a.ea && a.dates.length ? ' 실적 발표일은 ' + esc(a.dates[0]) + ' 이후만 들어 있어서 그 전 기간엔 실적 필터가 작동하지 않았어요.' : '') + (a.fs ? ' 공포 기준: ' + esc(a.fs.src) + '.' : '') + '</p></div>';
+  }
+  if (it.src === 'us' || it.src === 'csv') {
+    const ds = parseDates(S.earn[it.id]), ne = nextEarn(it.id);
+    h += '<div class="sec"><p class="lbl"><b>실적 발표일</b><span>' + (ne ? '다음 발표 ' + esc(ne) : '다음 발표일 없음') + ' · ' + ds.length + '개 입력됨</span></p>'
+      + '<details><summary>날짜 보기·고치기</summary><div class="panel" style="padding:8px 0 0"><label>한 줄에 하나씩 (예: 2027-02-04). 무료 시세에는 발표일이 없어서 직접 넣어요.'
+      + '<textarea id="iEarn" rows="6" style="min-height:120px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 10px;font:15px/1.5 \'Inter Tight\',sans-serif;color:var(--ink)">' + esc(ds.join('\n')) + '</textarea></label>'
+      + '<button class="btn pri" id="bEarn">저장하고 다시 계산</button><p class="small" style="margin:0">미래 날짜는 회사가 확정 발표 전이면 예상일이에요. 확정되면 고쳐 주세요.</p></div></details></div>';
+  }
   h += '<div class="sec"><p class="lbl"><b>과거에 ' + NM(a.sk) + ' 규칙대로 했다면</b><span>' + esc(r.from) + ' - ' + esc(r.to) + ' · ' + r.yrs.toFixed(1) + '년</span></p><div class="grid">'
     + metric('총수익', pct(r.ret, 0), '그냥 들고 있기: ' + pct(r.bh, 0), cls(r.ret))
     + metric('1년 평균', pct(r.cagr), '그냥 들고 있기: ' + pct(r.bhCagr), cls(r.cagr))
@@ -644,6 +754,7 @@ function renderDetail() {
   el.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.range = +b.dataset.v; LS.set('range', S.range); renderDetail(); });
   el.querySelectorAll('#pre button').forEach(b => b.onclick = () => { it.strat = b.dataset.v; LS.set('list', S.list); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); renderVerify(); });
   $('bDel').onclick = () => delItem(it.id);
+  if ($('bEarn')) $('bEarn').onclick = () => { S.earn[it.id] = parseDates($('iEarn').value).join('\n'); LS.set('earn', S.earn); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); renderVerify(); };
   drawAll();
 }
 
@@ -709,7 +820,7 @@ function drawAll() {
 
 function openPanel(id) {
   ['setPanel', 'alertPanel'].forEach(p => $(p).hidden = p !== id ? true : !$(p).hidden);
-  if (id === 'setPanel' && !$('setPanel').hidden) { $('iKey').value = S.key; $('iCost').value = S.cost; }
+  if (id === 'setPanel' && !$('setPanel').hidden) { $('iKey').value = S.key; $('iCost').value = S.cost; $('iFear').checked = S.fearOn; $('iEarnOn').checked = S.earnOn; }
   if (!$(id).hidden) $(id).scrollIntoView({ block: 'nearest' });
 }
 function delItem(id) { S.list = S.list.filter(x => x.id !== id); LS.set('list', S.list); delete R[id]; S.sel = S.list.length ? S.list[0].id : ''; LS.set('sel', S.sel); renderList(); renderDetail(); renderVerify(); }
@@ -731,6 +842,8 @@ $('bKeySave').onclick = () => {
   refresh(false);
 };
 $('iCost').onchange = () => { const v = parseFloat($('iCost').value); if (isFinite(v) && v >= 0 && v <= 2) { S.cost = v; LS.set('cost', v); reanalyze(); } else $('iCost').value = S.cost; };
+$('iFear').onchange = () => { S.fearOn = $('iFear').checked; LS.set('fearOn', S.fearOn); if (S.fearOn) refresh(false); else reanalyze(); };
+$('iEarnOn').onchange = () => { S.earnOn = $('iEarnOn').checked; LS.set('earnOn', S.earnOn); reanalyze(); };
 $('iSym').oninput = () => { $('addErr').textContent = ''; };
 $('bAdd').onclick = () => {
   const src = $('iSrc').value; let s = $('iSym').value.trim().toUpperCase().replace(/\s+/g, '');
