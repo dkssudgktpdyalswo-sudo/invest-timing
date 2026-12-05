@@ -79,6 +79,7 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
 .panel label{display:grid;gap:4px;font-size:13px;color:var(--sub)}
 .panel input,.panel select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px}
 .inl{display:flex;gap:8px;flex-wrap:wrap}.inl>*{flex:1 1 120px}
+.sres{display:grid;gap:6px}.sres:empty{display:none}.sres button{text-align:left;min-height:48px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:15px}.sres button small{display:block;color:var(--sub);font-size:12px}
 .panel label.tog{display:flex;align-items:flex-start;gap:10px;cursor:pointer;color:var(--sub)}.panel label.tog b{color:var(--ink);font-weight:500}
 .panel .tog input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none;accent-color:var(--ink)}
 </style>
@@ -111,7 +112,8 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
             <input id="iSym" placeholder="IREN, BTC" aria-label="종목 코드" autocapitalize="characters">
           </div>
           <button class="btn pri" id="bAdd">추가</button>
-          <p class="small" id="addErr" style="margin:0;color:var(--up)"></p>
+          <div id="symRes" class="sres"></div>
+          <p class="small" id="addErr" style="margin:0"></p>
         </div>
       </div>
       <div class="sec"><p class="lbl"><b>파일로 가져오기 (CSV)</b></p>
@@ -1230,17 +1232,43 @@ $('bCash').onclick = () => { S.cash = { krw: Math.max(0, parseFloat($('iKrw').va
 $('iRisk').onchange = () => { S.risk = +$('iRisk').value; LS.set('risk', S.risk); reanalyze(); };
 $('iFear').onchange = () => { S.fearOn = $('iFear').checked; LS.set('fearOn', S.fearOn); if (S.fearOn) refresh(false); else reanalyze(); };
 $('iEarnOn').onchange = () => { S.earnOn = $('iEarnOn').checked; LS.set('earnOn', S.earnOn); reanalyze(); };
-$('iSym').oninput = () => { $('addErr').textContent = ''; };
-$('bAdd').onclick = () => {
-  const src = $('iSrc').value; let s = $('iSym').value.trim().toUpperCase().replace(/\s+/g, '');
-  if (!s) { $('addErr').textContent = '종목 코드를 넣어 주세요.'; return; }
-  if (!/^[A-Z0-9.\-]{1,20}$/.test(s)) { $('addErr').textContent = '영문과 숫자로 된 코드만 넣어 주세요.'; return; }
+/* 종목 찾기: 미국 주식은 Twelve Data에서 코드로 이름을 찾아 보여 줌 */
+let symT = null; const SYMC = {};
+function addMsg(t, ok) { $('addErr').textContent = t; $('addErr').style.color = ok ? 'var(--ink)' : 'var(--up)'; }
+async function symSearch() {
+  const q = $('iSym').value.trim().toUpperCase(), src = $('iSrc').value, box = $('symRes');
+  if (src !== 'us' || !q) { box.innerHTML = ''; return; }
+  if (!S.key) { box.innerHTML = '<p class="small" style="margin:0">키를 넣으면 이름까지 찾아 보여 줘요.</p>'; return; }
+  box.innerHTML = '<p class="small" style="margin:0">찾는 중…</p>';
+  try {
+    if (!SYMC[q]) { const j = await td('symbol_search?symbol=' + encodeURIComponent(q) + '&outputsize=8', 1); SYMC[q] = (j.data || []).filter(x => x.country === 'United States' || /NASDAQ|NYSE|AMEX|CBOE|ARCA/i.test(x.exchange || '')).slice(0, 5); }
+    if ($('iSym').value.trim().toUpperCase() !== q) return;
+    const r = SYMC[q];
+    box.innerHTML = r.length ? r.map(x => '<button data-sym="' + esc(x.symbol) + '" data-nm="' + esc(x.instrument_name || '') + '" data-ex="' + esc(x.exchange || '') + '" data-t="' + esc(x.instrument_type || '') + '"><b>' + esc(x.symbol) + '</b> · ' + esc(x.instrument_name || '') + '<small>' + esc((x.exchange || '') + (x.instrument_type ? ' · ' + x.instrument_type : '')) + ' · 눌러서 추가</small></button>').join('') : '<p class="small" style="margin:0">' + esc(q) + '(으)로 찾은 미국 종목이 없어요. 코드를 확인해 주세요.</p>';
+    box.querySelectorAll('button').forEach(b => b.onclick = () => addSym('us', b.dataset.sym, { name: b.dataset.nm, ex: b.dataset.ex, t: b.dataset.t }));
+  } catch (e) { box.innerHTML = '<p class="small" style="margin:0">' + esc(e.message === 'NOKEY' ? '키를 넣으면 이름까지 찾아 보여 줘요.' : e.message) + '</p>'; }
+}
+$('iSym').oninput = () => { addMsg(''); clearTimeout(symT); symT = setTimeout(symSearch, 700); };
+$('iSrc').onchange = () => { $('symRes').innerHTML = ''; if ($('iSym').value.trim()) symSearch(); };
+function addSym(src, s, info) {
+  s = String(s).toUpperCase().replace(/\s+/g, '');
   if (src === 'upbit' && !s.includes('-')) s = 'KRW-' + s;
   if (src === 'binance' && !/(USDT|USDC|FDUSD)$/.test(s)) s = s + 'USDT';
-  const id = src + ':' + s;
-  if (S.list.some(x => x.id === id)) { $('addErr').textContent = '이미 있는 종목이에요.'; return; }
+  const id = src + ':' + s, it0 = { id, sym: s, src };
+  if (info && info.name) { const nm = LS.get('names', {}); nm[id] = info; LS.set('names', nm); }
+  if (S.list.some(x => x.id === id)) { addMsg('이미 관심종목에 있어요: ' + nameOf(it0) + (info && info.name ? ' · ' + info.name : '')); S.sel = id; LS.set('sel', id); renderList(); renderDetail(); return; }
   S.list.push({ id, sym: s, src, strat: 'auto' }); LS.set('list', S.list);
-  S.sel = id; LS.set('sel', id); $('iSym').value = ''; refresh(false);
+  S.sel = id; LS.set('sel', id); $('iSym').value = ''; $('symRes').innerHTML = '';
+  S.edit = false; $('bEdit').textContent = '편집';
+  addMsg('추가했어요: ' + nameOf(it0) + (info && info.name ? ' · ' + info.name : '') + '. 가격을 받는 중이에요.', true);
+  renderList(); renderDetail(); refresh(false);
+}
+$('bAdd').onclick = () => {
+  const src = $('iSrc').value; let s = $('iSym').value.trim().toUpperCase().replace(/\s+/g, '');
+  if (!s) { addMsg('종목 코드를 넣어 주세요.'); return; }
+  if (!/^[A-Z0-9.\-]{1,20}$/.test(s)) { addMsg('영문과 숫자로 된 코드만 넣어 주세요.'); return; }
+  const hit = src === 'us' && (SYMC[s] || []).find(x => x.symbol === s);
+  addSym(src, s, hit ? { name: hit.instrument_name || '', ex: hit.exchange || '', t: hit.instrument_type || '' } : null);
 };
 $('iCsv').onchange = async () => {
   const f = $('iCsv').files[0]; if (!f) return;
