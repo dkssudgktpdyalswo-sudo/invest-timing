@@ -41,7 +41,7 @@ button,input,select{font:inherit;color:inherit}
 .dir{margin:0 16px 12px;padding:12px 14px;border-radius:10px;background:var(--bg);font-size:15px}.dir.up{background:var(--upbg)}.dir.down{background:var(--dnbg)}
 .hold{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.hold input{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;width:100%}
 .hold label{display:grid;gap:4px;font-size:13px;color:var(--sub)}
-.fac{display:grid;gap:0;margin:0;padding:0;list-style:none}.fac li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px dashed var(--line);font-size:14px}.fac li:first-child{border-top:0}.fac .v{margin-left:auto;color:var(--sub);white-space:nowrap}
+.fac{display:grid;gap:0;margin:0;padding:0;list-style:none}.fac li>span:first-child{white-space:nowrap}.fac li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px dashed var(--line);font-size:14px}.fac li:first-child{border-top:0}.fac .v{margin-left:auto;color:var(--sub);white-space:nowrap}
 .wrap{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:16px max(3vw,14px) 40px;max-width:1320px;margin:0 auto;align-items:start}
 @media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}}
 .col{display:grid;gap:16px}
@@ -93,6 +93,10 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
           <input id="iKey" type="password" autocomplete="off" placeholder="32자리 키 붙여넣기">
         </label>
         <div class="inl"><button class="btn pri" id="bKeySave">키 저장</button><button class="btn" id="bKeyShow">키 보기</button></div>
+        <label>Finnhub 키 (기업 점수·실적일·뉴스용, 선택)
+          <input id="iFkey" type="password" autocomplete="off" placeholder="finnhub.io 무료 키 붙여넣기">
+        </label>
+        <button class="btn" id="bFkeySave">Finnhub 키 저장</button>
         <p class="small" style="margin:0"><b id="use">시세 사용 0/800</b><br>키는 이 브라우저에만 저장돼요. 무료는 1분에 8번, 하루 800번까지예요. 미국 주식은 장이 끝난 뒤 하루 한 번만 받고, 장중에는 30분마다 현재가만 확인해요. 코인은 횟수 제한이 없어요.</p>
         <label>매매 비용 (한 번 사거나 팔 때, 수수료 포함 %)
           <input id="iCost" type="number" step="0.01" min="0" max="2" inputmode="decimal">
@@ -430,37 +434,73 @@ var Core = (function () {
 </script>
 
 <script id="model">
-/* 점수 모델: 13가지 데이터를 모든 관심종목의 과거로 학습(로지스틱 회귀), 기간 H 뒤 올랐는지를 맞히도록.
-   점수 = 과거 전체 날 중 몇 % 위치인지(0-100), 승률 = 이 종목에서 비슷한 점수였던 날 H 뒤 오른 비율(전체 평균으로 보정).
-   믿을 만한지는 마지막 30% 기간을 떼어 두고 앞 70%로만 학습해서 따로 시험함. */
+/* 점수 모델: 가격·시장·금리/신용·업종·실적·계절성·코인 심리/자금·채굴 데이터를 관심종목의 과거로 학습(로지스틱 회귀).
+   점수 = 과거 전체 날 중 몇 % 위치(0-100), 승률 = 이 종목에서 비슷한 점수였던 날 H 뒤 오른 비율(전체 평균으로 보정).
+   데이터 묶음은 학습 기간 안에서만 따로 시험해서 방해되는 묶음은 빼고, 최종 시험은 손대지 않은 최근 30%로 함. */
 var Model = (function () {
   var FE = [
-    { k: 'pos', t: '장기 흐름선과 위치', up: '흐름선 위', dn: '흐름선 아래' },
-    { k: 'slope', t: '흐름선 기울기', up: '오르는 중', dn: '내리는 중' },
-    { k: 'mom', t: '최근 상승세', up: '최근 많이 오름', dn: '최근 많이 내림' },
-    { k: 'rs', t: '시장보다 강한지', up: '시장보다 강함', dn: '시장보다 약함' },
-    { k: 'rsi', t: '과열 지수', up: '과열 쪽', dn: '많이 떨어진 쪽' },
-    { k: 'dist', t: '단기 평균과 거리', up: '단기 평균보다 높음', dn: '단기 평균보다 낮음' },
-    { k: 'flow', t: '거래량 흐름', up: '오를 때 거래가 많음', dn: '내릴 때 거래가 많음' },
-    { k: 'wk', t: '주간 흐름', up: '중기선이 장기선 위', dn: '중기선이 장기선 아래' },
-    { k: 'vol', t: '흔들림 크기', up: '평소보다 크게 흔들림', dn: '평소보다 잔잔함' },
-    { k: 'mkt', t: '시장 분위기', up: '시장이 흐름선 위', dn: '시장이 흐름선 아래' },
-    { k: 'fear', t: '공포 지수', up: '공포가 큼', dn: '공포가 작음' },
-    { k: 'earn', t: '실적 발표 임박', up: '발표가 코앞', dn: '발표가 멀음' },
-    { k: 'kimchi', t: '김치 프리미엄', up: '국내가 해외보다 비쌈', dn: '국내가 해외보다 쌈' }
+    { k: 'pos', g: 'chart', t: '장기 흐름선과 위치', up: '흐름선 위', dn: '흐름선 아래' },
+    { k: 'slope', g: 'chart', t: '흐름선 기울기', up: '오르는 중', dn: '내리는 중' },
+    { k: 'mom', g: 'chart', t: '최근 상승세', up: '최근 많이 오름', dn: '최근 많이 내림' },
+    { k: 'rs', g: 'mkt', t: '시장보다 강한지', up: '시장보다 강함', dn: '시장보다 약함' },
+    { k: 'rsi', g: 'chart', t: '과열 지수', up: '과열 쪽', dn: '많이 떨어진 쪽' },
+    { k: 'dist', g: 'chart', t: '단기 평균과 거리', up: '단기 평균보다 높음', dn: '단기 평균보다 낮음' },
+    { k: 'flow', g: 'chart', t: '거래량 흐름', up: '오를 때 거래가 많음', dn: '내릴 때 거래가 많음' },
+    { k: 'wk', g: 'chart', t: '주간 흐름', up: '중기선이 장기선 위', dn: '중기선이 장기선 아래' },
+    { k: 'vol', g: 'chart', t: '흔들림 크기', up: '평소보다 크게 흔들림', dn: '평소보다 잔잔함' },
+    { k: 'mkt', g: 'mkt', t: '시장 분위기', up: '시장이 흐름선 위', dn: '시장이 흐름선 아래' },
+    { k: 'fear', g: 'mkt', t: '공포 지수', up: '공포가 큼', dn: '공포가 작음' },
+    { k: 'earn', g: 'earn', t: '실적 발표 임박', up: '발표가 코앞', dn: '발표가 멀음' },
+    { k: 'kimchi', g: 'csent', t: '김치 프리미엄', up: '국내가 해외보다 비쌈', dn: '국내가 해외보다 쌈' },
+    { k: 'hi52', g: 'chart', t: '1년 최고가와 거리', up: '최고가 근처', dn: '최고가에서 멀리 떨어짐' },
+    { k: 'credit', g: 'macro', t: '신용 위험 (회사채 vs 국채)', up: '위험 회사채가 강함 (위험 감수)', dn: '위험 회사채가 약함 (위험 회피)' },
+    { k: 'breadth', g: 'mkt', t: '시장 폭 (대부분 종목이 같이 오르는지)', up: '여러 종목이 고루 오름', dn: '소수 대형주만 오름' },
+    { k: 'small', g: 'mkt', t: '소형주 흐름', up: '소형주가 강함 (공격적)', dn: '소형주가 약함 (방어적)' },
+    { k: 'dollar', g: 'macro', t: '달러 흐름', up: '달러 강세', dn: '달러 약세' },
+    { k: 'rates', g: 'macro', t: '금리 흐름 (국채 가격)', up: '금리 내리는 중', dn: '금리 오르는 중' },
+    { k: 'sector', g: 'link', t: '같은 업종 흐름', up: '업종이 시장보다 강함', dn: '업종이 시장보다 약함' },
+    { k: 'btc', g: 'link', t: '비트코인 흐름', up: '비트코인 흐름선 위', dn: '비트코인 흐름선 아래' },
+    { k: 'season', g: 'season', t: '계절성 (과거 같은 달)', up: '과거 이맘때 대체로 오름', dn: '과거 이맘때 대체로 내림' },
+    { k: 'ped', g: 'earn', t: '최근 실적 발표 후 반응', up: '발표 후 크게 오름', dn: '발표 후 크게 내림' },
+    { k: 'fng', g: 'csent', t: '코인 공포·탐욕 지수', up: '탐욕 쪽', dn: '공포 쪽' },
+    { k: 'stable', g: 'csent', t: '스테이블코인 발행량', up: '대기 자금 늘어남', dn: '대기 자금 줄어듦' },
+    { k: 'hash', g: 'mine', t: '비트코인 채굴 상황 (해시레이트)', up: '채굴 늘어나는 중', dn: '채굴 줄어드는 중' },
+    { k: 'funding', g: 'csent', t: '선물 과열 (펀딩비)', up: '롱 과열', dn: '숏 과열' }
   ];
-  var D = FE.length;
+  var GROUPS = [
+    { k: 'chart', t: '차트 (가격·거래량)' }, { k: 'mkt', t: '시장 분위기 (시장 흐름·공포·폭·소형주)' }, { k: 'macro', t: '금리·달러·신용' },
+    { k: 'link', t: '업종·비트코인 연동' }, { k: 'earn', t: '실적 발표' }, { k: 'season', t: '계절성' },
+    { k: 'csent', t: '코인 심리·자금 (공포탐욕·스테이블코인·펀딩비·김치)' }, { k: 'mine', t: '채굴 (해시레이트)' }
+  ];
+  var BEFORE = ['pos', 'slope', 'mom', 'rs', 'rsi', 'dist', 'flow', 'wk', 'vol', 'mkt', 'fear', 'earn', 'kimchi'];
+  var D = FE.length, IDX = {}; FE.forEach(function (f, j) { IDX[f.k] = j; });
   function rollMean(a, n) { var o = new Array(a.length).fill(null), s = 0, k = 0; for (var i = 0; i < a.length; i++) { if (a[i] != null) { s += a[i]; k++; } if (i >= n && a[i - n] != null) { s -= a[i - n]; k--; } if (i >= n - 1 && k > n / 2) o[i] = s / k; } return o; }
+  function hiN(h, n) { var o = new Array(h.length).fill(null), q = []; for (var i = 0; i < h.length; i++) { while (q.length && h[q[q.length - 1]] <= h[i]) q.pop(); q.push(i); if (q[0] <= i - n) q.shift(); if (i >= n - 1) o[i] = h[q[0]]; } return o; }
+  /* 계절성: 그해보다 앞선 해들의 같은 달 수익률 평균 (미래 정보 안 씀) */
+  function season(b) {
+    var mr = {}, firstC = {}, lastC = {};
+    b.forEach(function (x) { var ym = x.d.slice(0, 7); if (!(ym in firstC)) firstC[ym] = x.c; lastC[ym] = x.c; });
+    var keys = Object.keys(firstC).sort(); for (var k = 1; k < keys.length; k++) mr[keys[k]] = Math.log(lastC[keys[k]] / lastC[keys[k - 1]]);
+    return b.map(function (x) { var y = +x.d.slice(0, 4), m = x.d.slice(5, 7), s = 0, n = 0; for (var yy = y - 10; yy < y; yy++) { var v = mr[yy + '-' + m]; if (v != null) { s += v; n++; } } return n >= 2 ? s / n : null; });
+  }
+  /* 실적 발표 후 반응: 발표일 전 종가 대비 발표 다음 날 종가, 60거래일에 걸쳐 줄어듦 */
+  function postEarn(b, dates) {
+    var o = new Array(b.length).fill(dates && dates.length ? 0 : null); if (!dates || !dates.length) return o;
+    var di = 0, ev = [];
+    for (var i = 1; i < b.length - 1; i++) { while (di < dates.length && dates[di] < b[i].d) di++; if (di < dates.length && dates[di] === b[i].d) ev.push({ k: i, r: Math.log(b[i + 1].c / b[i - 1].c) }); }
+    ev.forEach(function (e) { for (var j = e.k + 2; j < Math.min(b.length, e.k + 62); j++) o[j] = e.r * (1 - (j - e.k - 2) / 60); });
+    return o;
+  }
   function feats(b, H, ctx) {
     ctx = ctx || {};
     var n = b.length, c = b.map(function (x) { return x.c; }), v = b.map(function (x) { return x.v || 0; }), I = Core.ind(b);
     var Ltr = Math.max(50, Math.min(200, Math.round(4 * H))), Lm = Math.max(20, Math.min(252, Math.round(1.5 * H))), Lv = Math.max(10, Math.min(60, H));
     var sT = Core.sma(c, Ltr), s20 = Core.sma(c, 20), s50 = Core.sma(c, 50), s200 = Core.sma(c, 200);
-    var atrp = I.atr.map(function (a, i) { return a == null ? null : a / c[i]; }), atrM = rollMean(atrp, 252);
+    var atrp = I.atr.map(function (a, i) { return a == null ? null : a / c[i]; }), atrM = rollMean(atrp, 252), hi = hiN(b.map(function (x) { return x.h; }), Math.min(252, Math.max(60, n - 1)));
     var uv = new Array(n).fill(null);
     if (v.some(function (x) { return x > 0; })) { var su = 0, st = 0; for (var i = 1; i < n; i++) { su += c[i] > c[i - 1] ? v[i] : 0; st += v[i]; if (i > Lv) { var j = i - Lv; su -= c[j] > c[j - 1] ? v[j] : 0; st -= v[j]; } if (i >= Lv && st > 0) uv[i] = su / st - 0.5; } }
-    var ed = ctx.earn && ctx.earn.length ? ctx.earn : null, ew = Math.min(5, H), ep = 0;
-    var start = Math.max(Ltr + 20, Lm + 1, 21), rows = [];
+    var ed = ctx.earn && ctx.earn.length ? ctx.earn : null, ew = Math.min(5, H), ep = 0, sea = season(b), pe = postEarn(b, ed);
+    var start = Math.max(Ltr + 20, Lm + 1, 21), rows = [], g = function (k, i) { var a = ctx[k]; return a && a[i] != null && isFinite(a[i]) ? a[i] : null; };
     for (var i = start; i < n; i++) {
       if (sT[i] == null || sT[i - 20] == null || I.atr[i] == null || I.rsi[i] == null || s20[i] == null) continue;
       var mk = ctx.mk, rs = null;
@@ -472,27 +512,31 @@ var Model = (function () {
         (I.rsi[i] - 50) / 50, (c[i] - s20[i]) / I.atr[i], uv[i],
         s50[i] != null && s200[i] != null ? Math.log(s50[i] / s200[i]) : null,
         atrM[i] ? Math.log(atrp[i] / atrM[i]) : null,
-        ctx.mkPos ? ctx.mkPos[i] : null, ctx.fear ? ctx.fear[i] : null, ef, ctx.kimchi ? ctx.kimchi[i] : null
+        g('mkPos', i), g('fear', i), ef, g('kimchi', i),
+        hi[i] ? Math.log(c[i] / hi[i]) : null,
+        g('credit', i), g('breadth', i), g('small', i), g('dollar', i), g('rates', i), g('sector', i), g('btc', i),
+        sea[i], pe[i], g('fng', i), g('stable', i), g('hash', i), g('funding', i)
       ];
       rows.push({ i: i, d: b[i].d, x: x, y: i + H < n ? (c[i + H] > c[i] ? 1 : 0) : null, f: i + H < n ? c[i + H] / c[i] - 1 : null });
     }
     return rows;
   }
   function sig(t) { return 1 / (1 + Math.exp(-t)); }
-  function fit(rows, lam) {
+  function fit(rows, lam, mask) {
     var mu = new Array(D).fill(0), cnt = new Array(D).fill(0), ss = new Array(D).fill(0);
     rows.forEach(function (r) { r.x.forEach(function (v, j) { if (v != null && isFinite(v)) { mu[j] += v; cnt[j]++; } }); });
     mu = mu.map(function (s, j) { return cnt[j] ? s / cnt[j] : 0; });
     rows.forEach(function (r) { r.x.forEach(function (v, j) { if (v != null && isFinite(v)) ss[j] += (v - mu[j]) * (v - mu[j]); }); });
     var sd = ss.map(function (s, j) { return cnt[j] > 1 ? (Math.sqrt(s / cnt[j]) || 1) : 1; });
-    var used = cnt.map(function (k) { return k >= 60; });
+    var used = cnt.map(function (k, j) { return k >= 60 && !(mask && mask[j]); });
     var m = { mu: mu, sd: sd, used: used, w: new Array(D).fill(0), b0: 0, cnt: cnt };
-    var Z = rows.map(function (r) { return zf(m, r.x); }), Y = rows.map(function (r) { return r.y; }), N = Z.length;
-    var yb = Y.reduce(function (a, y) { return a + y; }, 0) / N; m.b0 = Math.log(Math.max(0.02, Math.min(0.98, yb)) / (1 - Math.max(0.02, Math.min(0.98, yb))));
-    var lr = 0.5;
-    for (var it = 0; it < 250; it++) {
-      var g = new Array(D).fill(0), gb = 0;
-      for (var k = 0; k < N; k++) { var z = Z[k], t = m.b0; for (var j = 0; j < D; j++) t += m.w[j] * z[j]; var e = sig(t) - Y[k]; gb += e; for (var j = 0; j < D; j++) g[j] += e * z[j]; }
+    var N = rows.length, Z = new Float64Array(N * D), Y = new Float64Array(N);
+    rows.forEach(function (r, k) { var z = zf(m, r.x); for (var j = 0; j < D; j++) Z[k * D + j] = z[j]; Y[k] = r.y; });
+    var yb = 0; for (var k = 0; k < N; k++) yb += Y[k]; yb = Math.max(0.02, Math.min(0.98, yb / N)); m.b0 = Math.log(yb / (1 - yb));
+    var lr = 0.5, g = new Float64Array(D);
+    for (var it = 0; it < 160; it++) {
+      g.fill(0); var gb = 0;
+      for (var k = 0; k < N; k++) { var o = k * D, t = m.b0; for (var j = 0; j < D; j++) t += m.w[j] * Z[o + j]; var e = sig(t) - Y[k]; gb += e; for (var j = 0; j < D; j++) g[j] += e * Z[o + j]; }
       m.b0 -= lr * gb / N;
       for (var j = 0; j < D; j++) m.w[j] = used[j] ? m.w[j] - lr * (g[j] / N + lam * m.w[j]) : 0;
     }
@@ -505,55 +549,76 @@ var Model = (function () {
     for (var i = 0; i < p.length;) { var j = i; while (j < p.length && p[j][0] === p[i][0]) j++; var rk = (i + j + 1) / 2; for (var k = i; k < j; k++) if (p[k][1]) { rs += rk; pos++; } else neg++; i = j; }
     return pos && neg ? (rs - pos * (pos + 1) / 2) / (pos * neg) : 0.5;
   }
-  /* items: [{id, b, H, ctx}] */
-  /* saved가 있으면 다시 배우지 않고 그날 배운 기준으로만 계산 (종목을 더하거나 빼도 다른 종목 점수가 안 흔들리게) */
+  function evalSplit(tr, te, lam, mask) {
+    var mt = fit(tr, lam, mask), pr = te.map(function (r) { return [logit(mt, r.x), r.y]; });
+    var srt = pr.slice().sort(function (a, b) { return b[0] - a[0]; }), q = Math.max(1, Math.floor(srt.length * 0.2));
+    var wr = function (a) { return a.reduce(function (s, x) { return s + x[1]; }, 0) / a.length; };
+    return { auc: auc(pr), top: wr(srt.slice(0, q)), bot: wr(srt.slice(-q)), all: wr(pr), n: pr.length };
+  }
+  function maskOf(keys, invert) { var m = new Array(D).fill(false); FE.forEach(function (f, j) { var hit = keys.indexOf(f.k) >= 0 || keys.indexOf(f.g) >= 0; m[j] = invert ? !hit : hit; }); return m; }
+  /* items: [{id, b, H, ctx}]. saved가 있으면 다시 배우지 않음. */
   function build(items, lam, saved) {
     lam = lam == null ? 0.05 : lam;
     var sets = items.map(function (it) { var rows = feats(it.b, it.H, it.ctx); return { id: it.id, it: it, rows: rows, lab: rows.filter(function (r) { return r.y != null; }) }; });
-    var all = [], train = [], test = [];
+    var all = [], otr = [], ote = [], itr = [], ite = [];
     sets.forEach(function (s) {
-      var L = s.lab; all = all.concat(L);
-      if (L.length < 50) return;
-      var cut = Math.floor(L.length * 0.7), firstTest = L[cut].i;
-      L.forEach(function (r, k) { if (k >= cut) test.push(r); else if (r.i + s.it.H < firstTest) train.push(r); });
+      var L = s.lab, H = s.it.H; all = all.concat(L);
+      if (L.length < 80) return;
+      var cut = Math.floor(L.length * 0.7), t0 = L[cut].i, tr = [];
+      L.forEach(function (r, k) { if (k >= cut) ote.push(r); else if (r.i + H < t0) tr.push(r); });
+      otr = otr.concat(tr);
+      if (tr.length < 60) return;
+      var c2 = Math.floor(tr.length * 0.7), t1 = tr[c2].i;
+      tr.forEach(function (r, k) { if (k >= c2) ite.push(r); else if (r.i + H < t1) itr.push(r); });
     });
-    var m, val = null, q, pb, allRate, nAll;
-    if (saved) { m = saved.m; val = saved.val; q = saved.q; pb = saved.pb; allRate = saved.allRate; nAll = saved.n; }
+    var m, val = null, q, pb, allRate, nAll, groups = [], mask, before = null;
+    if (saved) { m = saved.m; val = saved.val; q = saved.q; pb = saved.pb; allRate = saved.allRate; nAll = saved.n; groups = saved.groups || []; before = saved.before || null; }
     else {
       if (all.length < 300) return { ok: false, why: '과거 기록이 부족해서 아직 점수를 계산할 수 없어요.' };
-      if (train.length >= 200 && test.length >= 100) {
-        var mt = fit(train, lam), pr = test.map(function (r) { return [logit(mt, r.x), r.y]; });
-        var srt = pr.slice().sort(function (a, b) { return b[0] - a[0]; }), top = srt.slice(0, Math.max(1, Math.floor(srt.length * 0.2))), bot = srt.slice(-Math.max(1, Math.floor(srt.length * 0.2)));
-        var wr = function (a) { return a.reduce(function (s, x) { return s + x[1]; }, 0) / a.length; };
-        val = { auc: auc(pr), top: wr(top), bot: wr(bot), all: wr(pr), n: pr.length };
+      var cnt = new Array(D).fill(0); all.forEach(function (r) { r.x.forEach(function (v, j) { if (v != null && isFinite(v)) cnt[j]++; }); });
+      var present = GROUPS.filter(function (G) { return FE.some(function (f, j) { return f.g === G.k && cnt[j] >= 60; }); });
+      var drop = [];
+      if (itr.length >= 300 && ite.length >= 120) {
+        var base = evalSplit(itr, ite, lam, null);
+        present.forEach(function (G) {
+          if (G.k === 'chart') { groups.push({ k: G.k, t: G.t, d: null, kept: true }); return; }
+          var e = evalSplit(itr, ite, lam, maskOf([G.k])), d = base.auc - e.auc;
+          var kept = d > -0.005; if (!kept) drop.push(G.k);
+          groups.push({ k: G.k, t: G.t, d: d, kept: kept });
+        });
+      } else present.forEach(function (G) { groups.push({ k: G.k, t: G.t, d: null, kept: true }); });
+      mask = maskOf(drop);
+      if (otr.length >= 200 && ote.length >= 100) {
+        val = evalSplit(otr, ote, lam, mask);
+        before = evalSplit(otr, ote, lam, maskOf(BEFORE, true));
       }
-      m = fit(all, lam);
+      m = fit(all, lam, mask);
       var pool = all.map(function (r) { return logit(m, r.x); }).sort(function (a, b) { return a - b; });
       q = []; for (var k = 0; k <= 100; k++) q.push(pool[Math.min(pool.length - 1, Math.round(k / 100 * (pool.length - 1)))]);
       allRate = all.reduce(function (a, r) { return a + r.y; }, 0) / all.length; nAll = all.length;
     }
     var pctl = function (l) { if (l <= q[0]) return 0; if (l >= q[100]) return 100; var lo = 0, hi = 100; while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (q[mid] <= l) lo = mid; else hi = mid; } var f = q[hi] > q[lo] ? (l - q[lo]) / (q[hi] - q[lo]) : 0; return Math.round(lo + f); };
     var pb0 = []; for (var k = 0; k < 10; k++) pb0.push({ n: 0, w: 0 });
-    sets.forEach(function (s) { s.rows.forEach(function (r) { r.s = pctl(logit(m, r.x)); if (r.y != null) { var g = pb0[Math.min(9, Math.floor(r.s / 10))]; g.n++; g.w += r.y; } }); });
+    sets.forEach(function (s) { s.rows.forEach(function (r) { r.s = pctl(logit(m, r.x)); if (r.y != null) { var gg = pb0[Math.min(9, Math.floor(r.s / 10))]; gg.n++; gg.w += r.y; } }); });
     if (!pb) pb = pb0;
     var per = {};
     sets.forEach(function (s) {
       if (!s.rows.length) return;
       var last = s.rows[s.rows.length - 1], L = s.lab, bin = Math.min(9, Math.floor(last.s / 10));
       var sb = []; for (var k = 0; k < 10; k++) sb.push({ n: 0, w: 0, f: 0 });
-      L.forEach(function (r) { var g = sb[Math.min(9, Math.floor(r.s / 10))]; g.n++; g.w += r.y; g.f += r.f; });
+      L.forEach(function (r) { var gg = sb[Math.min(9, Math.floor(r.s / 10))]; gg.n++; gg.w += r.y; gg.f += r.f; });
       var base = L.length ? L.reduce(function (a, r) { return a + r.y; }, 0) / L.length : 0.5;
-      var pr = (pb[bin].w + 50 * allRate) / (pb[bin].n + 50), K = 20, g = sb[bin];
-      var p = Math.max(0.05, Math.min(0.95, (g.w + K * pr) / (g.n + K)));
+      var pr = (pb[bin].w + 50 * allRate) / (pb[bin].n + 50), K = 20, gb = sb[bin];
+      var p = Math.max(0.05, Math.min(0.95, (gb.w + K * pr) / (gb.n + K)));
       var z = zf(m, last.x), con = [];
       for (var j = 0; j < D; j++) if (m.used[j] && last.x[j] != null) con.push({ j: j, t: FE[j].t, c: m.w[j] * z[j], z: z[j], v: last.x[j], txt: z[j] >= 0 ? FE[j].up : FE[j].dn });
       con.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
-      var b5 = [0, 2, 4, 6, 8].map(function (k0) { var a = sb[k0], b = sb[k0 + 1], n = a.n + b.n; return { lo: k0 * 10, hi: k0 * 10 + 20, n: n, w: n ? (a.w + b.w) / n : null, f: n ? (a.f + b.f) / n : null }; });
-      per[s.id] = { score: last.s, d: last.d, p: p, base: base, bin: bin, nBin: g.n, wBin: g.n ? g.w / g.n : null, fBin: g.n ? g.f / g.n : null, bins: b5, con: con, nLab: L.length, H: s.it.H, hist: s.rows.map(function (r) { return [r.i, r.s]; }) };
+      var b5 = [0, 2, 4, 6, 8].map(function (k0) { var a = sb[k0], bb = sb[k0 + 1], nn = a.n + bb.n; return { lo: k0 * 10, hi: k0 * 10 + 20, n: nn, w: nn ? (a.w + bb.w) / nn : null, f: nn ? (a.f + bb.f) / nn : null }; });
+      per[s.id] = { score: last.s, d: last.d, p: p, base: base, bin: bin, nBin: gb.n, wBin: gb.n ? gb.w / gb.n : null, fBin: gb.n ? gb.f / gb.n : null, bins: b5, con: con, nLab: L.length, H: s.it.H };
     });
-    return { ok: true, val: val, per: per, w: m.w, used: m.used, n: nAll, saved: { m: m, val: val, q: q, pb: pb, allRate: allRate, n: nAll } };
+    return { ok: true, val: val, before: before, groups: groups, per: per, used: m.used, n: nAll, saved: { m: m, val: val, before: before, groups: groups, q: q, pb: pb, allRate: allRate, n: nAll } };
   }
-  return { FE: FE, feats: feats, fit: fit, build: build, auc: auc, logit: logit };
+  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, auc: auc, logit: logit, season: season, postEarn: postEarn };
 })();
 </script>
 
@@ -581,11 +646,83 @@ const WEEKS = [1, 2, 3, 4, 6, 8, 10, 13, 17, 21, 26, 39, 52, 78, 104];
 function hzText(w) { return w <= 8 ? w + '주' : w < 52 ? Math.round(w / 4.345) + '달' : (w % 52 ? (w / 52).toFixed(1) : w / 52) + '년'; }
 const isCoin = it => it.src === 'upbit' || it.src === 'binance';
 const FX = { id: 'us:USD/KRW', sym: 'USD/KRW', src: 'us' }, XB = {};
+S.fkey = LS.get('fkey', '');
+try { Object.keys(localStorage).filter(k => k.startsWith('tt_mdl_')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+/* 비트코인 영향을 크게 받는 미국 주식 (채굴·거래소·보유 회사) */
+const CRYPTO_STOCKS = ['IREN', 'MSTR', 'COIN', 'MARA', 'RIOT', 'CLSK', 'HUT', 'CIFR', 'WULF', 'BITF', 'CORZ', 'BTDR', 'GLXY', 'HOOD', 'CRCL', 'CIR', 'BMNR', 'SBET', 'BITO', 'IBIT'];
+const linked = it => it.src === 'us' && CRYPTO_STOCKS.includes(it.sym);
+/* Finnhub 업종 → 업종 ETF */
+const SECT = [[/semiconductor/i, 'SMH'], [/software|technology|internet|communications equip|electronic/i, 'XLK'], [/bank|financial|insurance|capital market/i, 'XLF'], [/energy|oil|gas/i, 'XLE'], [/pharma|biotech|health|life science|medical/i, 'XLV'], [/retail|consumer|auto|hotel|restaurant|leisure|textile|apparel/i, 'XLY'], [/aerospace|defense|machinery|industrial|airline|logistic|transport|construction/i, 'XLI'], [/utilit/i, 'XLU'], [/real estate|reit/i, 'XLRE'], [/media|telecom|entertainment/i, 'XLC'], [/metal|mining|chemical|material/i, 'XLB']];
+function sectorEtf(it) { const f = fhOf(it.id), ind = f && f.prof && f.prof.finnhubIndustry; if (!ind) return null; const hit = SECT.find(x => x[0].test(ind)); return hit ? hit[1] : null; }
+const EXT = {}, EXT_ST = {}, FH = {};
+function fhOf(id) { if (!(id in FH)) FH[id] = LS.get('fh_' + id, null); return FH[id]; }
+const dOf = ms => new Date(ms).toISOString().slice(0, 10);
+async function getExt(name, fn) {
+  const today = new Date().toISOString().slice(0, 10), c = LS.get('ext_' + name, null);
+  const use = arr => arr.map(x => ({ d: x[0], c: x[1] }));
+  if (c && c.chk === today && c.p) { EXT[name] = use(c.p); EXT_ST[name] = 'ok'; return; }
+  try { const sr = await fn(); if (!sr || sr.length < 100) throw new Error('짧음'); EXT[name] = sr; EXT_ST[name] = 'ok'; LS.set('ext_' + name, { chk: today, p: sr.map(x => [x.d, x.c]) }); }
+  catch (e) { if (c && c.p) { EXT[name] = use(c.p); EXT_ST[name] = 'old'; } else EXT_ST[name] = 'fail'; }
+}
+async function fFng() { const j = await getJSON('https://api.alternative.me/fng/?limit=0&format=json'); return Core.clean((j.data || []).map(x => ({ d: dOf(+x.timestamp * 1000), c: Math.max(0.5, +x.value), o: 0, h: 0, l: 0 }))); }
+async function fStable() { const j = await getJSON('https://stablecoins.llama.fi/stablecoincharts/all'); return Core.clean((Array.isArray(j) ? j : []).map(x => ({ d: dOf(+x.date * 1000), c: (x.totalCirculatingUSD && x.totalCirculatingUSD.peggedUSD) || 0 }))); }
+async function fHash() { const j = await getJSON('https://api.blockchain.info/charts/hash-rate?timespan=10years&sampled=false&format=json&cors=true'); return Core.clean((j.values || []).map(x => ({ d: dOf(x.x * 1000), c: +x.y }))); }
+async function fFund() {
+  let all = [], end = '';
+  for (let k = 0; k < 4; k++) { const j = await getJSON('https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=1000' + end); if (!Array.isArray(j) || !j.length) break; all = j.concat(all); if (j.length < 1000) break; end = '&endTime=' + (j[0].fundingTime - 1); }
+  const m = {}; all.forEach(x => { const d = dOf(x.fundingTime); (m[d] = m[d] || []).push(+x.fundingRate); });
+  return Object.keys(m).sort().map(d => ({ d, c: m[d].reduce((a, b) => a + b, 0) / m[d].length }));
+}
+/* Finnhub: 1분 60번 → 1.1초 간격 */
+let fhLast = 0;
+async function fh(path) {
+  if (!S.fkey) throw new Error('NOFKEY');
+  const w = fhLast + 1100 - Date.now(); if (w > 0) await sleep(w); fhLast = Date.now();
+  const j = await getJSON('https://finnhub.io/api/v1/' + path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(S.fkey));
+  if (j && j.error) throw new Error('Finnhub: ' + j.error);
+  return j;
+}
+async function loadFund(it) {
+  if (it.src !== 'us' || !S.fkey) return;
+  const today = todayStr(), c = fhOf(it.id); if (c && c.chk === today) return;
+  const sym = encodeURIComponent(it.sym), d = new Date(), ymd = x => x.toISOString().slice(0, 10);
+  const from = new Date(d.getTime() - 3 * 365 * 864e5), to = new Date(d.getTime() + 200 * 864e5), wk = new Date(d.getTime() - 7 * 864e5);
+  const out = { chk: today, err: '' };
+  note(it.sym + ' 기업 정보 받는 중');
+  for (const [n, pth] of [['prof', 'stock/profile2?symbol=' + sym], ['met', 'stock/metric?symbol=' + sym + '&metric=all'], ['rec', 'stock/recommendation?symbol=' + sym], ['eps', 'stock/earnings?symbol=' + sym], ['cal', 'calendar/earnings?symbol=' + sym + '&from=' + ymd(from) + '&to=' + ymd(to)], ['news', 'company-news?symbol=' + sym + '&from=' + ymd(wk) + '&to=' + ymd(d)]]) {
+    try { out[n] = await fh(pth); } catch (e) { out[n] = null; out.err = /^인터넷에 연결하지/.test(e.message) ? 'Finnhub에 연결하지 못했어요. 다음 새로고침 때 다시 받아요.' : /key|token|401|403/i.test(e.message) ? 'Finnhub 키가 맞지 않아요. 설정에서 확인해 주세요.' : e.message; if (/키가 맞지|연결하지/.test(out.err)) break; }
+  }
+  const M = out.met && out.met.metric || {};
+  out.met = {}; ['revenueGrowthTTMYoy', 'epsGrowthTTMYoy', 'netProfitMarginTTM', 'roeTTM', 'peTTM', 'peBasicExclExtraTTM', 'grossMarginTTM'].forEach(k => { if (M[k] != null && isFinite(M[k])) out.met[k] = +M[k]; });
+  out.prof = out.prof ? { name: out.prof.name || '', finnhubIndustry: out.prof.finnhubIndustry || '' } : null;
+  out.rec = Array.isArray(out.rec) ? out.rec.slice(0, 6) : null;
+  out.eps = Array.isArray(out.eps) ? out.eps.slice(0, 4).map(x => ({ a: x.actual, e: x.estimate, sp: x.surprisePercent, p: x.period })) : null;
+  out.cal = out.cal && Array.isArray(out.cal.earningsCalendar) ? out.cal.earningsCalendar.map(x => x.date).filter(Boolean) : null;
+  out.news = Array.isArray(out.news) ? out.news.sort((a, b) => b.datetime - a.datetime).slice(0, 6).map(x => ({ h: x.headline, u: x.url, s: x.source, t: x.datetime })) : null;
+  if (!out.prof && !out.met.revenueGrowthTTMYoy && !out.rec && out.err) out.chk = '';
+  FH[it.id] = out; if (out.chk) LS.set('fh_' + it.id, out);
+}
+const ETF_BASE = ['HYG', 'IEF', 'IWM', 'UUP', 'SPY', 'RSP'];
+async function loadExtras() {
+  const stocks = S.list.filter(x => x.src === 'us'), coins = S.list.filter(isCoin), anyLinked = S.list.some(linked);
+  if (S.fkey) for (const it of stocks) await loadFund(it);
+  if (S.key) {
+    const need = ETF_BASE.slice(); stocks.forEach(it => { const e = sectorEtf(it); if (e && !need.includes(e)) need.push(e); });
+    for (const sy of need) { const it = { id: 'us:' + sy, sym: sy, src: 'us' }; try { MK['etf_' + sy] = await loadDaily(it); } catch (e) { MK['etf_' + sy] = readBars(it.id); } }
+  }
+  if (coins.length || anyLinked) {
+    if (!MK.binance && !MK.upbit) { try { MK.binance = await loadDaily(MKT.binance); } catch (e) { MK.binance = readBars(MKT.binance.id); } }
+    note('코인 심리·자금 데이터 받는 중');
+    await getExt('fng', fFng); await getExt('stable', fStable); await getExt('hash', fHash);
+  }
+  if (coins.length) await getExt('funding', fFund);
+}
 let MODEL = null;
 const parseDates = s => [...new Set(String(s || '').split(/[\s,]+/).map(x => x.trim().replace(/[./]/g, '-')).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !isNaN(Date.parse(x))))].sort();
 const VIX = { id: 'us:VIX', sym: 'VIX', src: 'us' };
 function todayStr() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function nextEarn(id) { const t = todayStr(); return parseDates(S.earn[id]).find(d => d >= t) || null; }
+function earnDates(id) { const f = fhOf(id); return [...new Set(parseDates(S.earn[id]).concat(f && f.cal ? f.cal : []))].sort(); }
+function nextEarn(id) { const t = todayStr(); return earnDates(id).find(d => d >= t) || null; }
 if (!S.list) S.list = DEF.slice();
 if (LS.get('ver', 1) < 2) { DEF.forEach(d => { if (!S.list.some(x => x.id === d.id)) S.list.push(Object.assign({}, d)); }); S.list.forEach(x => { if (!x.strat) x.strat = 'auto'; delete x.preset; }); LS.set('list', S.list); LS.set('ver', 2); }
 const MEM = {}, MK = {}, R = {}, LIVE = {};
@@ -845,7 +982,7 @@ async function refresh(force) {
     for (const it of order.filter(x => x.src === 'us')) await loadName(it);
     for (const it of order) {
       if (it.src === 'upbit' && !built) {
-        built = true; buildModel(); renderList(); renderDetail();
+        built = true; await buildModel(false); renderList(); renderDetail();
         if (S.key) { try { MK.fx = await loadDaily(FX); } catch (e) { MK.fx = readBars(FX.id); } } else MK.fx = readBars(FX.id);
         for (const u of ups) { const c = u.sym.replace(/^KRW-/, ''), bi = { id: 'binance:' + c + 'USDT', sym: c + 'USDT', src: 'binance' }; try { XB[u.id] = await loadDaily(bi); } catch (e) { XB[u.id] = readBars(bi.id); } }
         try { MK.upbit = await loadDaily(MKT.upbit); } catch (e) { MK.upbit = readBars(MKT.upbit.id); }
@@ -856,13 +993,14 @@ async function refresh(force) {
       renderList(); if (it.id === S.sel) renderDetail();
     }
     await livePrices(force);
-    note('점수 계산 중'); await sleep(30);
-    buildModel(); scoreAlerts();
+    if (!built) { await buildModel(false); renderList(); renderDetail(); }
+    await loadExtras();
+    note('점수 계산 중'); await buildModel(true); scoreAlerts();
     note('');
     $('upd').textContent = nowStr().slice(5) + ' 확인';
   } finally { busy = false; renderList(); renderAlerts(); renderDetail(); renderVerify(); renderUse(); if (again) { again = false; setTimeout(() => refresh(false), 50); } }
 }
-function reanalyze() { S.list.forEach(it => { const d = readBars(it.id); if (d && d.raw.length) { try { R[it.id] = analyze(it, d); } catch (e) {} } }); buildModel(); renderList(); renderDetail(); renderVerify(); }
+function reanalyze() { S.list.forEach(it => { const d = readBars(it.id); if (d && d.raw.length) { try { R[it.id] = analyze(it, d); } catch (e) {} } }); buildModel(false).then(() => { renderList(); renderDetail(); renderVerify(); }); }
 function relLog(a) { const out = new Array(a.length).fill(null); let s = 0, k = 0; for (let i = 0; i < a.length; i++) { if (a[i] != null && a[i] > 0) { s += a[i]; k++; } if (i >= 252 && a[i - 252] != null && a[i - 252] > 0) { s -= a[i - 252]; k--; } if (k > 60 && a[i] != null && a[i] > 0) out[i] = Math.log(a[i] / (s / k)); } return out; }
 function ctxFor(it, bars) {
   const coin = isCoin(it), mkD = coin ? MK[it.src] : MK.us;
@@ -874,29 +1012,77 @@ function ctxFor(it, bars) {
   if (!coin && MK.vix && done(MK.vix).length > 300) { const vb = done(MK.vix), rl = relLog(vb.map(x => x.c)); fear = Core.alignVal(bars, vb, j => rl[j]); }
   else if (mkD) { const mb = done(mkD), rv = Core.rvol(mb.map(x => x.c), 20, coin ? 365 : 252), rl = relLog(rv); fear = Core.alignVal(bars, mb, j => rl[j]); }
   if (it.src === 'upbit' && MK.fx && XB[it.id]) { const fb = done(MK.fx), xb = done(XB[it.id]), fx = Core.alignVal(bars, fb, j => fb[j].c), xc = Core.alignVal(bars, xb, j => xb[j].c); kimchi = bars.map((x, i) => fx[i] && xc[i] ? x.c / (xc[i] * fx[i]) - 1 : null); }
-  return { mk, mkPos, fear, kimchi, earn: coin ? null : parseDates(S.earn[it.id]) };
+  const ef = sy => MK['etf_' + sy] ? done(MK['etf_' + sy]) : null, btcD = MK.binance || MK.upbit;
+  const out = { mk, mkPos, fear, kimchi, earn: coin ? null : earnDates(it.id) };
+  out.credit = ratioTrend(bars, ef('HYG'), ef('IEF'), 50); out.small = ratioTrend(bars, ef('IWM'), ef('SPY'), 50);
+  out.dollar = trendOf(bars, ef('UUP'), 50); out.rates = trendOf(bars, ef('IEF'), 50);
+  if (!coin) { out.breadth = ratioTrend(bars, ef('RSP'), ef('SPY'), 50); const se = sectorEtf(it); if (se && MK.us) out.sector = ratioTrend(bars, ef(se), done(MK.us), 50); }
+  if (linked(it) && btcD) out.btc = trendOf(bars, done(btcD), 100);
+  if (coin || linked(it)) {
+    if (EXT.fng) out.fng = Core.alignVal(bars, EXT.fng, j => (EXT.fng[j].c - 50) / 50);
+    if (EXT.stable) { const sc = EXT.stable.map(x => x.c); out.stable = Core.alignVal(bars, EXT.stable, j => j >= 30 && sc[j - 30] > 0 ? Math.log(sc[j] / sc[j - 30]) : null); }
+    if (EXT.hash) { const hc = EXT.hash.map(x => x.c), a = Core.sma(hc, 30), b2 = Core.sma(hc, 60); out.hash = Core.alignVal(bars, EXT.hash, j => a[j] && b2[j] ? Math.log(a[j] / b2[j]) : null); }
+  }
+  if (coin && EXT.funding) { const fc = EXT.funding.map(x => x.c); out.funding = Core.alignVal(bars, EXT.funding, j => j >= 6 ? fc.slice(j - 6, j + 1).reduce((s, v) => s + v, 0) / 7 * 1000 : null); }
+  return out;
 }
+function ratioTrend(bars, A, B, n) {
+  if (!A || !B) return null;
+  const bm = new Map(B.map(x => [x.d, x.c])), r = [];
+  A.forEach(x => { const bc = bm.get(x.d); if (bc) r.push({ d: x.d, c: Math.log(x.c / bc) }); });
+  if (r.length < n + 10) return null;
+  const rc = r.map(x => x.c), sm = Core.sma(rc, n);
+  return Core.alignVal(bars, r, j => sm[j] == null ? null : rc[j] - sm[j]);
+}
+function trendOf(bars, A, n) { if (!A || A.length < n + 10) return null; const ac = A.map(x => x.c), sm = Core.sma(ac, n); return Core.alignVal(bars, A, j => sm[j] ? Math.log(ac[j] / sm[j]) : null); }
 function Hb(it) { return Math.max(3, Math.round(S.hz.w * (isCoin(it) ? 7 : 5))); }
 /* 주식과 코인은 따로 배우고, 기준 종목(QQQ, 비트코인)을 늘 같이 넣어서 관심종목 구성에 덜 흔들리게 함.
    배운 기준은 하루(새 종가가 들어올 때까지) 저장해 두고 그대로 씀. */
-function itemFor(it, bars) { const off = Math.max(0, bars.length - 2600), b = bars.slice(off), cx = ctxFor(it, bars); ['mk', 'mkPos', 'fear', 'kimchi'].forEach(k => { if (cx[k]) cx[k] = cx[k].slice(off); }); return { id: it.id, b, H: Hb(it), ctx: cx }; }
-function buildModel() {
+function itemFor(it, bars) { const off = Math.max(0, bars.length - 2600), b = bars.slice(off), cx = ctxFor(it, bars); Object.keys(cx).forEach(k => { if (k !== 'earn' && cx[k]) cx[k] = cx[k].slice(off); }); return { id: it.id, b, H: Hb(it), ctx: cx }; }
+function workerSrc() { return $('core').textContent + '\n' + $('model').textContent + '\nonmessage=function(e){try{postMessage({ok:1,res:Model.build(e.data.items,null,null)})}catch(err){postMessage({ok:0,err:String(err&&err.message||err)})}};'; }
+function trainAsync(items) {
+  return new Promise(res => {
+    let w; const local = () => { try { res(Model.build(items)); } catch (err) { res({ ok: false, why: '점수를 계산하지 못했어요: ' + err.message }); } };
+    try { w = new Worker(URL.createObjectURL(new Blob([workerSrc()], { type: 'text/javascript' }))); } catch (e) { local(); return; }
+    w.onmessage = e => { w.terminate(); res(e.data.ok ? e.data.res : { ok: false, why: '점수를 계산하지 못했어요: ' + e.data.err }); };
+    w.onerror = () => { w.terminate(); local(); };
+    w.postMessage({ items });
+  });
+}
+function srcSig(c) {
+  const t = ETF_BASE.filter(x => MK['etf_' + x]).join(',') + (MK.vix ? ',VIX' : '');
+  const e = c === 'coin' || S.list.some(linked) ? ['fng', 'stable', 'hash', 'funding'].filter(k => EXT[k]).join(',') : '';
+  return t + '|' + e + '|' + (c === 'stock' ? S.list.filter(x => x.src === 'us').map(sectorEtf).filter(Boolean).sort().join(',') : '');
+}
+/* 주식과 코인은 따로 배우고 기준 종목(QQQ, 비트코인)을 늘 같이 넣음. 배운 기준은 하루 동안 그대로 씀.
+   final=false일 때는 새로 배우지 않고 저장된 기준(어제 것이라도)으로만 계산. */
+async function buildModel(final) {
   const out = { ok: false, per: {}, cls: {}, why: '가격 기록을 받는 중이에요.' };
-  try {
-    [['stock', x => !isCoin(x)], ['coin', isCoin]].forEach(([c, f]) => {
+  for (const [c, f] of [['stock', x => !isCoin(x)], ['coin', isCoin]]) {
+    try {
       const items = [];
       S.list.filter(f).forEach(it => { const a = R[it.id]; if (a && a.bars && a.bars.length >= 250) items.push(itemFor(it, a.bars)); });
-      if (!items.length) return;
+      if (!items.length) continue;
       const refIt = c === 'stock' ? MKT.us : (MK.binance ? MKT.binance : MKT.upbit), refD = c === 'stock' ? MK.us : (MK.binance || MK.upbit);
       if (refD && !items.some(x => x.id === refIt.id)) { const rb = trimGap(done(refD), c === 'coin').bars; if (rb.length >= 250) items.push(itemFor(refIt, rb)); }
       const last = items.reduce((m, x) => x.b[x.b.length - 1].d > m ? x.b[x.b.length - 1].d : m, '');
-      const key = c + '|' + S.hz.w + '|' + last + '|v1', sk = 'mdl_' + c + '_' + S.hz.w, sv = LS.get(sk, null);
-      const res = Model.build(items, null, sv && sv.key === key ? sv.saved : null);
-      if (!res.ok) { out.why = res.why; return; }
-      if (!(sv && sv.key === key)) LS.set(sk, { key, saved: res.saved, at: nowStr() });
-      Object.assign(out.per, res.per); out.cls[c] = { val: res.val, n: res.n, at: sv && sv.key === key ? sv.at : nowStr() }; out.ok = true;
-    });
-  } catch (e) { out.ok = false; out.why = '점수를 계산하지 못했어요: ' + e.message; }
+      const key = c + '|' + S.hz.w + '|' + last + '|' + srcSig(c) + '|v2', sk = 'mdl2_' + c + '_' + S.hz.w, sv = LS.get(sk, null);
+      const okSaved = sv && sv.saved && sv.saved.m && sv.saved.m.w.length === Model.FE.length;
+      let res, at, prov = false;
+      if (okSaved && sv.key === key) { res = Model.build(items, null, sv.saved); at = sv.at; }
+      else if (okSaved && !final) { res = Model.build(items, null, sv.saved); at = sv.at; prov = true; }
+      else if (!final) { out.why = '점수 기준을 배우는 중이에요.'; continue; }
+      else {
+        note((c === 'stock' ? '주식' : '코인') + ' 점수 기준을 다시 배우는 중이에요 (하루 한 번, 몇 초 걸려요)');
+        res = await trainAsync(items); at = nowStr();
+        if (res.ok) LS.set(sk, { key, saved: res.saved, at });
+      }
+      if (!res.ok) { out.why = res.why; continue; }
+      Object.assign(out.per, res.per);
+      out.cls[c] = { val: res.val, before: res.before, groups: res.groups, n: res.n, at, prov, used: res.used };
+      out.ok = true;
+    } catch (e) { out.why = '점수를 계산하지 못했어요: ' + e.message; }
+  }
   MODEL = out;
 }
 function scoreAlerts() {
@@ -963,7 +1149,7 @@ function renderHz() {
   $('hz').querySelectorAll('button').forEach(b => b.onclick = () => setHz(b.dataset.k, +b.dataset.w));
   $('hzSel').onchange = e => { if (e.target.value) setHz('custom', +e.target.value); };
 }
-function setHz(k, w) { S.hz = { k, w }; LS.set('hz', S.hz); renderHz(); note('점수 계산 중'); setTimeout(() => { buildModel(); note(''); renderList(); renderDetail(); }, 30); }
+function setHz(k, w) { S.hz = { k, w }; LS.set('hz', S.hz); renderHz(); note('점수 계산 중'); MODEL = null; renderList(); buildModel(true).then(() => { note(''); renderList(); renderDetail(); }); }
 function scCls(s) { return s >= 65 ? 'hi' : s <= 35 ? 'lo' : ''; }
 function renderList() {
   $('list').innerHTML = S.list.map(it => {
@@ -974,7 +1160,7 @@ function renderList() {
     else if (a.bars) {
       const p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, m = MODEL && MODEL.ok && MODEL.per[it.id];
       sub = esc(money(p, it.src)) + ' <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span>';
-      if (m) { const dr = direction(it, a, m); right = '<span class="scb"><b class="' + scCls(m.score) + '">' + m.score + '</b><small>점수</small></span>'; one = '<span class="one">' + hzText(S.hz.w) + ' 뒤 오를 확률 <b>' + Math.round(m.p * 100) + '%</b> <span class="small">(평소 ' + Math.round(m.base * 100) + '%)</span> · ' + dr.lab + '</span>'; }
+      if (m) { const dr = direction(it, a, m), bz = it.src === 'us' && S.fkey ? bizScore(fhOf(it.id)) : null; right = '<span class="scb"><b class="' + scCls(m.score) + '">' + m.score + '</b><small>점수' + (bz ? ' · 기업 ' + bz.score : '') + '</small></span>'; one = '<span class="one">' + hzText(S.hz.w) + ' 뒤 오를 확률 <b>' + Math.round(m.p * 100) + '%</b> <span class="small">(평소 ' + Math.round(m.base * 100) + '%)</span> · ' + dr.lab + '</span>'; }
       else if (a.bars.length < 250) { right = '<span class="pill">기록 부족</span>'; one = '<span class="one small">가격 기록이 ' + a.bars.length + '일치뿐이라 점수를 내기 어려워요. 250일 이상 쌓이면 계산해요.</span>'; }
       else { right = '<span class="pill">계산 중</span>'; one = '<span class="one small">' + esc(MODEL && MODEL.why ? MODEL.why : '점수를 계산하고 있어요.') + '</span>'; }
     }
@@ -1049,12 +1235,65 @@ function scoreTop(it, a) {
   h += holdCard(it, a, dr);
   const con = m.con.slice(0, 7);
   h += '<div class="sec"><p class="lbl"><b>점수를 만든 데이터</b><span>영향이 큰 순서</span></p><ul class="fac">' + con.map(c => '<li><span class="' + (c.c >= 0 ? 'up' : 'dn') + '">' + (c.c >= 0 ? '▲' : '▼') + '</span><span>' + c.t + '</span><span class="v">' + esc(c.txt) + '</span></li>').join('') + '</ul>'
-    + '<p class="small" style="margin:6px 0 0">▲는 점수를 올린 것, ▼는 내린 것이에요. 어떤 데이터를 얼마나 믿을지는 ' + (isCoin(it) ? '관심 코인과 비트코인' : '관심 주식과 나스닥 100') + '의 과거 ' + (CL.n || 0).toLocaleString() + '일을 보고 정했어요. 이 기준은 하루에 한 번, 새 종가가 들어올 때만 다시 배워요 (' + esc(CL.at || '') + ' 기준). 그래서 하루 안에서는 종목을 더하거나 빼도 다른 종목 점수가 바뀌지 않아요.</p>'
+    + '<p class="small" style="margin:6px 0 0">▲는 점수를 올린 것, ▼는 내린 것이에요. 어떤 데이터를 얼마나 믿을지는 ' + (isCoin(it) ? '관심 코인과 비트코인' : '관심 주식과 나스닥 100') + '의 과거 ' + (CL.n || 0).toLocaleString() + '일을 보고 정했어요. 이 기준은 하루에 한 번, 새 종가가 들어올 때만 다시 배워요 (' + esc(CL.at || '') + ' 기준' + (CL.prov ? ', 지금은 지난번 기준으로 먼저 보여 주는 중' : '') + '). 그래서 하루 안에서는 종목을 더하거나 빼도 다른 종목 점수가 바뀌지 않아요.</p>'
     + (v ? '<p class="small" style="margin:6px 0 0"><b>믿을 만한지 시험:</b> 최근 30% 기간을 떼어 두고 나머지로만 배운 뒤 시험해 보니, 점수 상위 20%인 날은 ' + Math.round(v.top * 100) + '%, 하위 20%인 날은 ' + Math.round(v.bot * 100) + '%가 ' + hz + ' 뒤 올랐어요 (전체 ' + Math.round(v.all * 100) + '%). ' + (v.top - v.bot >= 0.1 ? '점수가 꽤 도움이 됐어요.' : v.top - v.bot >= 0.04 ? '점수가 조금 도움이 됐어요.' : v.top - v.bot <= -0.04 ? '이 기간에는 오히려 반대로 맞았어요. 지금 고른 기간에선 점수를 믿기 어려워요.' : '이 기간에는 점수 효과가 약했어요. 참고로만 보세요.') + '</p>' : '')
     + '</div>';
   const rows = m.bins.map(g => '<tr' + (g.n < 30 ? ' style="opacity:.5"' : '') + (m.score >= g.lo && (m.score < g.hi || g.hi === 100) ? ' class="on"' : '') + '><td>' + g.lo + '-' + g.hi + '점' + (m.score >= g.lo && (m.score < g.hi || g.hi === 100) ? ' ← 오늘' : '') + '</td><td>' + (g.w == null ? '-' : Math.round(g.w * 100) + '%') + '</td><td class="' + cls(g.f || 0) + '">' + (g.f == null ? '-' : pct(g.f, 0)) + '</td><td>' + g.n + '</td></tr>').join('');
+  h += dataSection(it, a, CL);
+  h += bizSection(it);
   h += '<div class="sec"><p class="lbl"><b>점수별 과거 승률</b><span>이 종목 · ' + hz + ' 뒤 기준</span></p><div class="scroll"><table><thead><tr><th>점수</th><th>오른 비율</th><th>평균 수익</th><th>날 수</th></tr></thead><tbody>' + rows + '</tbody></table></div><p class="small" style="margin:6px 0 0">날 수가 30일 미만이면 흐리게 보여요.</p></div>';
   return h;
+}
+/* 데이터 묶음별 효과와 받은 데이터 */
+function dataSection(it, a, CL) {
+  const g = CL.groups || [], b = CL.before, v = CL.val, hz = hzText(S.hz.w);
+  let h = '<div class="sec"><p class="lbl"><b>데이터별 효과</b><span>' + (isCoin(it) ? '코인' : '주식') + ' · ' + hz + ' 기준</span></p>';
+  if (g.length) {
+    h += '<div class="scroll"><table><thead><tr><th>데이터 묶음</th><th>시험 결과</th><th>사용</th></tr></thead><tbody>' + g.map(x => '<tr><td style="white-space:normal">' + esc(x.t) + '</td><td>' + (x.d == null ? (x.k === 'chart' ? '기본' : '-') : x.d >= 0.01 ? '<span class="up">도움 됨</span>' : x.d > -0.005 ? '효과 작음' : '<span class="dn">오히려 방해</span>') + '</td><td>' + (x.kept ? '✓ 씀' : '<span class="dn">뺌</span>') + '</td></tr>').join('') + '</tbody></table></div>';
+    h += '<p class="small" style="margin:6px 0 0">학습 기간 안에서 한 묶음씩 빼 보고, 빼니까 오히려 더 잘 맞으면 그 묶음은 점수에서 뺐어요. 최종 시험(최근 30%)은 이 고르는 과정에 쓰지 않았어요.</p>';
+  }
+  if (v && b) h += '<p class="small" style="margin:6px 0 0"><b>새 데이터 넣기 전후 시험:</b> 점수 상위 20%와 하위 20%의 오른 비율 차이가 ' + Math.round((b.top - b.bot) * 100) + '%p → ' + Math.round((v.top - v.bot) * 100) + '%p, 맞히는 정도(0.5면 찍기, 1이면 완벽)가 ' + b.auc.toFixed(2) + ' → ' + v.auc.toFixed(2) + '로 ' + (v.auc - b.auc >= 0.01 ? '좋아졌어요.' : v.auc - b.auc <= -0.01 ? '나빠졌어요. 새 데이터가 이 기간엔 안 맞았어요.' : '비슷해요.') + '</p>';
+  const st = [], coin = isCoin(it), mark = (t, ok) => st.push((ok ? '✓ ' : '✕ ') + t);
+  mark(coin ? '비트코인 기준' : '나스닥 100', coin ? !!(MK.binance || MK.upbit) : !!MK.us);
+  if (!coin) mark(MK.vix ? 'VIX 공포 지수' : '공포 지수 (나스닥 흔들림으로 대신)', true);
+  mark('회사채·국채 (HYG·IEF)', !!(MK.etf_HYG && MK.etf_IEF)); mark('소형주 (IWM)', !!MK.etf_IWM); mark('달러 (UUP)', !!MK.etf_UUP);
+  if (!coin) { mark('시장 폭 (RSP·SPY)', !!(MK.etf_RSP && MK.etf_SPY)); const se = sectorEtf(it); if (it.src === 'us') mark(se ? '업종 ETF (' + se + ')' : S.fkey ? '업종 ETF (업종 정보를 못 받음)' : '업종 ETF (Finnhub 키 필요)', !!(se && MK['etf_' + se])); }
+  if (coin || linked(it)) { mark('공포·탐욕 지수', EXT_ST.fng === 'ok' || EXT_ST.fng === 'old'); mark('스테이블코인 발행량', !!EXT.stable); mark('해시레이트', !!EXT.hash); }
+  if (linked(it)) mark('비트코인 흐름 (채굴·코인 관련주)', !!(MK.binance || MK.upbit));
+  if (coin) mark('선물 펀딩비', !!EXT.funding);
+  if (it.src === 'upbit') mark('김치 프리미엄', !!(MK.fx && XB[it.id]));
+  if (it.src === 'us') mark('실적 발표일', earnDates(it.id).length > 0);
+  h += '<p class="small" style="margin:8px 0 0"><b>이 종목에 쓴 데이터:</b> ' + st.join(' · ') + '</p>';
+  if (!S.key) h += '<p class="small" style="margin:4px 0 0">Twelve Data 키가 없으면 금리·달러·신용·시장 폭 데이터는 못 받아요.</p>';
+  return h + '</div>';
+}
+/* 기업 점수 (Finnhub, 과거 검증은 못 한 참고 점수) */
+function bizScore(f) {
+  if (!f) return null;
+  const parts = [], cl = x => Math.max(0, Math.min(1, x));
+  const e = (f.eps || []).filter(x => x.e != null && x.a != null);
+  if (e.length) { const beats = e.filter(x => x.a >= x.e).length, avg = e.reduce((s, x) => s + (x.sp || 0), 0) / e.length; parts.push({ t: '실적 서프라이즈', v: '최근 ' + e.length + '분기 중 ' + beats + '번 예상보다 잘 나옴 · 평균 ' + (avg >= 0 ? '+' : '') + avg.toFixed(0) + '%', p: 20 * (beats / e.length * 0.6 + cl((avg + 10) / 30) * 0.4) }); }
+  const r = f.rec || [];
+  if (r.length) { const tot = x => (x.strongBuy || 0) + (x.buy || 0) + (x.hold || 0) + (x.sell || 0) + (x.strongSell || 0), br = x => tot(x) ? ((x.strongBuy || 0) + (x.buy || 0)) / tot(x) : 0, now = r[0], old = r[Math.min(3, r.length - 1)], ch = br(now) - br(old); parts.push({ t: '애널리스트 의견', v: tot(now) + '명 중 매수 의견 ' + Math.round(br(now) * 100) + '% (석 달 전보다 ' + (ch >= 0 ? '+' : '') + Math.round(ch * 100) + '%p)', p: 20 * (cl((br(now) - 0.3) / 0.6) * 0.7 + cl((ch + 0.1) / 0.2) * 0.3) }); }
+  const m = f.met || {};
+  if (m.revenueGrowthTTMYoy != null) { const g = m.revenueGrowthTTMYoy; parts.push({ t: '매출 성장', v: '지난 1년 ' + (g >= 0 ? '+' : '') + g.toFixed(0) + '%', p: 20 * cl((g + 5) / 45) }); }
+  if (m.netProfitMarginTTM != null) { const nm = m.netProfitMarginTTM; parts.push({ t: '이익률', v: '순이익률 ' + nm.toFixed(0) + '%', p: 20 * cl((nm + 10) / 40) }); }
+  const pe = m.peTTM != null ? m.peTTM : m.peBasicExclExtraTTM;
+  if (pe != null) parts.push({ t: '가격 부담 (PER)', v: pe <= 0 ? '적자라 PER 없음' : 'PER ' + pe.toFixed(0) + '배', p: pe <= 0 ? 4 : pe < 15 ? 20 : pe < 30 ? 16 : pe < 60 ? 10 : pe < 120 ? 6 : 3 });
+  if (!parts.length) return null;
+  return { score: Math.round(parts.reduce((s, x) => s + x.p, 0) / (parts.length * 20) * 100), parts };
+}
+function bizSection(it) {
+  if (it.src !== 'us') return '';
+  if (!S.fkey) return '<div class="sec"><p class="lbl"><b>기업 점수</b><span>Finnhub 키 필요</span></p><p class="small" style="margin:0">finnhub.io에서 무료로 가입하고 설정에 키를 넣으면 실적, 애널리스트 의견, 성장률, 이익률, 실적 발표일, 최근 뉴스를 같이 보여 줘요.</p></div>';
+  const f = fhOf(it.id), bz = bizScore(f);
+  if (!f) return '<div class="sec"><p class="lbl"><b>기업 점수</b><span>받는 중</span></p></div>';
+  let h = '<div class="sec"><p class="lbl"><b>기업 점수 ' + (bz ? '<span class="' + scCls(bz.score) + '">' + bz.score + '</span>' : '-') + '</b><span>' + esc(f.prof && f.prof.finnhubIndustry || '') + ' · 참고 점수</span></p>';
+  if (bz) h += '<ul class="fac">' + bz.parts.map(x => '<li><span>' + x.t + '</span><span class="v" style="white-space:normal;text-align:right">' + esc(x.v) + '</span></li>').join('') + '</ul>';
+  else h += '<p class="small" style="margin:0">' + esc(f.err || '기업 정보를 받지 못했어요.') + '</p>';
+  h += '<p class="small" style="margin:6px 0 0">무료 데이터로는 과거 기록이 짧아서, 차트 점수처럼 검증하지는 못했어요. 차트 점수와 기업 점수가 둘 다 좋을 때 더 믿을 만해요.</p>';
+  if (f.news && f.news.length) h += '<p class="grp" style="margin-top:12px">최근 7일 뉴스</p><ul class="fac">' + f.news.map(n => '<li style="display:block"><a href="' + esc(/^https?:/.test(n.u || '') ? n.u : '#') + '" target="_blank" rel="noopener">' + esc(n.h || '') + '</a> <span class="small">' + esc(n.s || '') + ' · ' + esc(new Date(n.t * 1000).toISOString().slice(5, 10)) + '</span></li>').join('') + '</ul>';
+  return h + '</div>';
 }
 function holdCard(it, a, dr) {
   const h = S.hold[it.id] || {}, ccy = it.src === 'upbit' ? '원' : '달러', P = priceOf(it, a), inf = dr && dr.info;
@@ -1153,7 +1392,7 @@ function renderDetail() {
   el.querySelectorAll('#pre button').forEach(b => b.onclick = () => { it.strat = b.dataset.v; LS.set('list', S.list); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); renderVerify(); });
   $('bDel').onclick = () => delItem(it.id);
   if ($('bDelTop')) $('bDelTop').onclick = () => delItem(it.id);
-  if ($('bEarn')) $('bEarn').onclick = () => { S.earn[it.id] = parseDates($('iEarn').value).join('\n'); LS.set('earn', S.earn); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); buildModel(); renderList(); renderDetail(); renderVerify(); };
+  if ($('bEarn')) $('bEarn').onclick = () => { S.earn[it.id] = parseDates($('iEarn').value).join('\n'); LS.set('earn', S.earn); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); buildModel(false).then(() => { renderList(); renderDetail(); renderVerify(); }); };
   drawAll();
 }
 
@@ -1219,7 +1458,7 @@ function drawAll() {
 
 function openPanel(id) {
   ['setPanel', 'alertPanel'].forEach(p => $(p).hidden = p !== id ? true : !$(p).hidden);
-  if (id === 'setPanel' && !$('setPanel').hidden) { $('iKey').value = S.key; $('iCost').value = S.cost; $('iFear').checked = S.fearOn; $('iKrw').value = S.cash.krw || ''; $('iUsd').value = S.cash.usd || ''; $('iRisk').value = String(S.risk); $('iEarnOn').checked = S.earnOn; }
+  if (id === 'setPanel' && !$('setPanel').hidden) { $('iKey').value = S.key; $('iCost').value = S.cost; $('iFear').checked = S.fearOn; $('iFkey').value = S.fkey || ''; $('iKrw').value = S.cash.krw || ''; $('iUsd').value = S.cash.usd || ''; $('iRisk').value = String(S.risk); $('iEarnOn').checked = S.earnOn; }
   if (!$(id).hidden) $(id).scrollIntoView({ block: 'nearest' });
 }
 let undoT = null;
@@ -1228,10 +1467,10 @@ function delItem(id) {
   const gone = S.list[k], kept = R[id];
   S.list.splice(k, 1); LS.set('list', S.list); delete R[id];
   if (S.sel === id) { S.sel = S.list.length ? S.list[Math.min(k, S.list.length - 1)].id : ''; LS.set('sel', S.sel); }
-  buildModel(); renderList(); renderDetail(); renderVerify();
+  buildModel(false).then(() => { renderList(); renderDetail(); renderVerify(); });
   const u = $('undo'); u.hidden = false;
   u.innerHTML = '<b>' + esc(nameOf(gone)) + '</b>을(를) 뺐어요. <button class="btn" id="bUndo">되돌리기</button>';
-  $('bUndo').onclick = () => { if (!S.list.some(x => x.id === gone.id)) { S.list.splice(Math.min(k, S.list.length), 0, gone); LS.set('list', S.list); if (kept) R[gone.id] = kept; } u.hidden = true; buildModel(); renderList(); renderDetail(); renderVerify(); };
+  $('bUndo').onclick = () => { if (!S.list.some(x => x.id === gone.id)) { S.list.splice(Math.min(k, S.list.length), 0, gone); LS.set('list', S.list); if (kept) R[gone.id] = kept; } u.hidden = true; buildModel(false).then(() => { renderList(); renderDetail(); renderVerify(); }); };
   clearTimeout(undoT); undoT = setTimeout(() => { u.hidden = true; }, 10000);
 }
 
@@ -1253,6 +1492,7 @@ $('bKeySave').onclick = () => {
   refresh(false);
 };
 $('iCost').onchange = () => { const v = parseFloat($('iCost').value); if (isFinite(v) && v >= 0 && v <= 2) { S.cost = v; LS.set('cost', v); reanalyze(); } else $('iCost').value = S.cost; };
+$('bFkeySave').onclick = () => { S.fkey = $('iFkey').value.trim().replace(/["'\s]/g, ''); LS.set('fkey', S.fkey); $('iFkey').type = 'password'; $('bFkeySave').textContent = '저장됨'; setTimeout(() => $('bFkeySave').textContent = 'Finnhub 키 저장', 1500); Object.keys(FH).forEach(k => delete FH[k]); try { Object.keys(localStorage).filter(k => k.startsWith('tt_fh_')).forEach(k => localStorage.removeItem(k)); } catch (e) {} refresh(false); };
 $('bCash').onclick = () => { S.cash = { krw: Math.max(0, parseFloat($('iKrw').value) || 0), usd: Math.max(0, parseFloat($('iUsd').value) || 0) }; LS.set('cash', S.cash); $('bCash').textContent = '저장됨'; setTimeout(() => $('bCash').textContent = '현금 저장', 1500); renderList(); renderDetail(); };
 $('iRisk').onchange = () => { S.risk = +$('iRisk').value; LS.set('risk', S.risk); reanalyze(); };
 $('iFear').onchange = () => { S.fearOn = $('iFear').checked; LS.set('fearOn', S.fearOn); if (S.fearOn) refresh(false); else reanalyze(); };
