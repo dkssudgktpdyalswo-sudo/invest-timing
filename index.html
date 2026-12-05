@@ -130,7 +130,7 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
     </section>
 
     <section class="card">
-      <div class="sec"><p class="lbl"><b>관심종목</b><span id="upd"></span></p></div>
+      <div class="sec"><p class="lbl"><b>관심종목</b><span style="display:flex;align-items:center;gap:8px;flex:0 0 auto"><span id="upd" class="small"></span><button class="btn" id="bEdit" style="flex:none;min-height:36px">편집</button></span></p><p class="small" id="undo" style="margin:8px 0 0" hidden></p></div>
       <div id="list"></div>
     </section>
     <p class="small" style="margin:0 4px"><b>점수</b>는 0-100이고 높을수록 과거에 오른 날들과 닮았다는 뜻이에요. <b>오를 확률</b>은 이 종목에서 비슷한 점수였던 날 위에서 고른 기간 뒤 실제로 오른 비율이에요.<br>하루가 끝난 가격으로 계산해요. 과거에 잘 맞았다고 앞으로도 맞는다는 보장은 없어요.</p>
@@ -851,7 +851,7 @@ async function refresh(force) {
     note('점수 계산 중'); await sleep(30);
     buildModel(); scoreAlerts();
     note('');
-    $('upd').textContent = nowStr() + ' 확인';
+    $('upd').textContent = nowStr().slice(5) + ' 확인';
   } finally { busy = false; renderList(); renderAlerts(); renderDetail(); renderVerify(); renderUse(); }
 }
 function reanalyze() { S.list.forEach(it => { const d = readBars(it.id); if (d && d.raw.length) { try { R[it.id] = analyze(it, d); } catch (e) {} } }); buildModel(); renderList(); renderDetail(); renderVerify(); }
@@ -953,6 +953,7 @@ function renderList() {
     }
     const nmI = infoOf(it);
     if (nmI) sub = '<span>' + esc(nmI.name.length > 28 ? nmI.name.slice(0, 27) + '…' : nmI.name) + '</span><br>' + sub;
+    if (S.edit) return '<div class="row' + (it.id === S.sel ? ' on' : '') + '" style="cursor:default"><span class="rt"><span class="nm"><b>' + esc(nameOf(it)) + '</b><span class="small">' + SRC[it.src] + '</span></span><button class="btn del" data-del="' + esc(it.id) + '" style="color:var(--dn);border-color:var(--dn)">빼기</button></span></div>';
     return '<button class="row' + (it.id === S.sel ? ' on' : '') + '" data-id="' + esc(it.id) + '"><span class="rt"><span class="nm"><b>' + esc(nameOf(it)) + '</b><span class="small">' + sub + '</span></span>' + right + '</span>' + one + '</button>';
   }).join('') || '<div class="sec small">설정에서 종목을 추가해 주세요.</div>';
 }
@@ -1048,11 +1049,11 @@ function renderDetail() {
   if (!a.st) { el.innerHTML = '<div class="empty"><h2>' + esc(it.sym) + ' 받는 중</h2></div>'; return; }
   const r = a.r, sc = a.st.sc, p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, P = Core.P;
   const inf = infoOf(it);
-  let h = '<div class="hd"><div><h2>' + esc(nameOf(it)) + '</h2>' + (inf ? '<span class="small">' + esc(inf.name) + (inf.t ? ' · ' + esc(inf.t) : '') + (inf.ex ? ' · ' + esc(inf.ex) : '') + '</span><br>' : '') + '<span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></div></div>';
+  let h = '<div class="hd"><div style="flex:1"><h2>' + esc(nameOf(it)) + '</h2>' + (inf ? '<span class="small">' + esc(inf.name) + (inf.t ? ' · ' + esc(inf.t) : '') + (inf.ex ? ' · ' + esc(inf.ex) : '') + '</span><br>' : '') + '<span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></div><button class="btn" id="bDelTop" aria-label="관심종목에서 빼기">빼기</button></div>';
   if (a.gap) h += '<p class="dir down"><b>가격 기록이 ' + esc(a.gap.from) + '부터 ' + esc(a.gap.to) + '까지 끊겨 있어요.</b> 예전에 다른 회사가 같은 종목 코드를 썼을 가능성이 커서, ' + esc(a.gap.to) + ' 이후 기록만 썼어요.</p>';
   if (inf && LEV.test(inf.name)) h += '<p class="dir down"><b>레버리지·인버스 상품이에요.</b> 하루 움직임의 몇 배를 따라가는 상품이라 오래 들고 있을수록 손해가 쌓이기 쉬워요. 긴 기간 점수는 특히 조심해서 보세요.</p>';
   h += scoreTop(it, a);
-  if (r.error) { el.innerHTML = h + '<div class="sec">' + esc(r.error) + '</div>'; bindHold(it); return; }
+  if (r.error) { el.innerHTML = h + '<div class="sec">' + esc(r.error) + '</div>'; bindHold(it); if ($('bDelTop')) $('bDelTop').onclick = () => delItem(it.id); return; }
   h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>흐름선</span>' + (r.pos ? '<span class="lg"><i style="background:var(--dn)"></i>파는 선</span>' : '') + '<span class="lg" style="color:var(--up)">▲ 규칙 매수</span><span class="lg" style="color:var(--dn)">▼ 규칙 매도</span></span>'
     + '<span class="seg" id="rng">' + [[126, '6개월'], [252, '1년'], [756, '3년'], [0, '전체']].map(([v, t]) => '<button data-v="' + v + '" class="' + (S.range === v ? 'on' : '') + '">' + t + '</button>').join('') + '</span></p>'
     + '<div class="fig"><canvas id="cvP" aria-label="가격 차트"></canvas></div>'
@@ -1124,6 +1125,7 @@ function renderDetail() {
   el.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.range = +b.dataset.v; LS.set('range', S.range); renderDetail(); });
   el.querySelectorAll('#pre button').forEach(b => b.onclick = () => { it.strat = b.dataset.v; LS.set('list', S.list); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); renderVerify(); });
   $('bDel').onclick = () => delItem(it.id);
+  if ($('bDelTop')) $('bDelTop').onclick = () => delItem(it.id);
   if ($('bEarn')) $('bEarn').onclick = () => { S.earn[it.id] = parseDates($('iEarn').value).join('\n'); LS.set('earn', S.earn); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); buildModel(); renderList(); renderDetail(); renderVerify(); };
   drawAll();
 }
@@ -1193,9 +1195,21 @@ function openPanel(id) {
   if (id === 'setPanel' && !$('setPanel').hidden) { $('iKey').value = S.key; $('iCost').value = S.cost; $('iFear').checked = S.fearOn; $('iKrw').value = S.cash.krw || ''; $('iUsd').value = S.cash.usd || ''; $('iRisk').value = String(S.risk); $('iEarnOn').checked = S.earnOn; }
   if (!$(id).hidden) $(id).scrollIntoView({ block: 'nearest' });
 }
-function delItem(id) { S.list = S.list.filter(x => x.id !== id); LS.set('list', S.list); delete R[id]; S.sel = S.list.length ? S.list[0].id : ''; LS.set('sel', S.sel); renderList(); renderDetail(); renderVerify(); }
+let undoT = null;
+function delItem(id) {
+  const k = S.list.findIndex(x => x.id === id); if (k < 0) return;
+  const gone = S.list[k], kept = R[id];
+  S.list.splice(k, 1); LS.set('list', S.list); delete R[id];
+  if (S.sel === id) { S.sel = S.list.length ? S.list[Math.min(k, S.list.length - 1)].id : ''; LS.set('sel', S.sel); }
+  buildModel(); renderList(); renderDetail(); renderVerify();
+  const u = $('undo'); u.hidden = false;
+  u.innerHTML = '<b>' + esc(nameOf(gone)) + '</b>을(를) 뺐어요. <button class="btn" id="bUndo">되돌리기</button>';
+  $('bUndo').onclick = () => { if (!S.list.some(x => x.id === gone.id)) { S.list.splice(Math.min(k, S.list.length), 0, gone); LS.set('list', S.list); if (kept) R[gone.id] = kept; } u.hidden = true; buildModel(); renderList(); renderDetail(); renderVerify(); };
+  clearTimeout(undoT); undoT = setTimeout(() => { u.hidden = true; }, 10000);
+}
 
-$('list').onclick = e => { const b = e.target.closest('.row'); if (!b) return; S.sel = b.dataset.id; LS.set('sel', S.sel); renderList(); renderDetail(); if (innerWidth <= 860) $('detail').scrollIntoView({ behavior: 'smooth' }); };
+$('bEdit').onclick = () => { S.edit = !S.edit; $('bEdit').textContent = S.edit ? '완료' : '편집'; renderList(); };
+$('list').onclick = e => { const d = e.target.closest('[data-del]'); if (d) { delItem(d.dataset.del); return; } const b = e.target.closest('.row'); if (!b || !b.dataset.id) return; S.sel = b.dataset.id; LS.set('sel', S.sel); renderList(); renderDetail(); if (innerWidth <= 860) $('detail').scrollIntoView({ behavior: 'smooth' }); };
 $('bSet').onclick = () => openPanel('setPanel');
 $('bSetClose').onclick = () => { $('setPanel').hidden = true; };
 $('bAlerts').onclick = () => { openPanel('alertPanel'); renderAlerts(); };
