@@ -534,16 +534,31 @@ async function fetchBinance(sym) {
   if (!all.length) throw new Error('바이낸스에서 ' + sym + '을(를) 찾지 못했어요.');
   return { raw: Core.clean(all.map(k => ({ d: new Date(k[0]).toISOString().slice(0, 10), o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }))), partial: all[all.length - 1][0] + 864e5 > Date.now() };
 }
+/* 업비트는 브라우저 요청을 10초에 1번만 받아 줌: 11초 간격으로 줄 세우고, 막히면 기다렸다 다시 */
+const UP = { last: LS.get('upLast', 0) };
+async function upGet(u, what) {
+  for (let t = 0; t < 4; t++) {
+    for (;;) { const w = UP.last + 11000 - Date.now(); if (w <= 0) break; note('업비트는 10초에 한 번만 받을 수 있어서 기다리는 중이에요 (' + Math.ceil(w / 1000) + '초)' + (what ? ' · ' + what : '')); await sleep(Math.min(1000, w)); }
+    UP.last = Date.now(); LS.set('upLast', UP.last);
+    let r; try { r = await fetch(u); } catch (e) { throw new Error('업비트에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'); }
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (r.status === 429 || (j && j.name === 'too_many_requests')) continue;
+    if (!j) throw new Error('업비트 응답을 읽지 못했어요 (' + r.status + ')');
+    return j;
+  }
+  throw new Error('업비트가 요청이 너무 많다고 해요. 1분쯤 뒤에 새로고침해 주세요.');
+}
 async function fetchUpbit(mk) {
   let all = [], to = '';
-  for (let k = 0; k < 8; k++) {
-    const j = await getJSON('https://api.upbit.com/v1/candles/days?market=' + encodeURIComponent(mk) + '&count=200' + to);
-    if (!Array.isArray(j)) throw new Error(j.error && j.error.message ? '업비트: ' + j.error.message : '업비트에서 받지 못했어요.');
+  for (let k = 0; k < 5; k++) {
+    let j;
+    try { j = await upGet('https://api.upbit.com/v1/candles/days?market=' + encodeURIComponent(mk) + '&count=200' + to, mk + ' 가격 기록 ' + (k + 1) + '/5'); }
+    catch (e) { if (all.length >= 400) break; throw e; }
+    if (!Array.isArray(j)) { if (all.length >= 400) break; throw new Error(j.error && j.error.message ? '업비트: ' + j.error.message : '업비트에서 받지 못했어요.'); }
     if (!j.length) break;
     all = all.concat(j);
     if (j.length < 200) break;
     to = '&to=' + encodeURIComponent(j[j.length - 1].candle_date_time_utc + 'Z');
-    await sleep(150);
   }
   if (!all.length) throw new Error('업비트에서 ' + mk + '을(를) 찾지 못했어요.');
   return { raw: Core.clean(all.map(x => ({ d: x.candle_date_time_utc.slice(0, 10), o: x.opening_price, h: x.high_price, l: x.low_price, c: x.trade_price, v: x.candle_acc_trade_volume }))), partial: Date.parse(all[0].candle_date_time_utc + 'Z') + 864e5 > Date.now() };
@@ -643,7 +658,7 @@ async function livePrices(force) {
   if (force || now - (S.liveT.c || 0) > 10 * 6e4) {
     S.liveT.c = now;
     const up = S.list.filter(x => x.src === 'upbit'), bn = S.list.filter(x => x.src === 'binance');
-    try { if (up.length) { const j = await getJSON('https://api.upbit.com/v1/ticker?markets=' + up.map(x => encodeURIComponent(x.sym)).join(',')); if (Array.isArray(j)) j.forEach(o => { const it = up.find(x => x.sym === o.market); if (it) LIVE[it.id] = { p: o.trade_price, t: Date.now() }; }); } } catch (e) {}
+    try { if (up.length) { const j = await upGet('https://api.upbit.com/v1/ticker?markets=' + up.map(x => encodeURIComponent(x.sym)).join(','), '현재가'); if (Array.isArray(j)) j.forEach(o => { const it = up.find(x => x.sym === o.market); if (it) LIVE[it.id] = { p: o.trade_price, t: Date.now() }; }); } } catch (e) {}
     try { if (bn.length) { const j = await getJSON('https://data-api.binance.vision/api/v3/ticker/price?symbols=' + encodeURIComponent(JSON.stringify(bn.map(x => x.sym)))); if (Array.isArray(j)) j.forEach(o => { const it = bn.find(x => x.sym === o.symbol); if (it) LIVE[it.id] = { p: +o.price, t: Date.now() }; }); } } catch (e) {}
   }
 }
