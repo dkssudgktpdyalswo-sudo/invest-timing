@@ -43,8 +43,7 @@ button,input,select{font:inherit;color:inherit}
 </style>
 <header class="top">
   <h1>투자 타이밍</h1>
-  <span class="chip" id="use" title="이 브라우저에서 오늘 쓴 Twelve Data 횟수">시세 사용 0/800</span>
-  <button class="btn" id="bRefresh">새로고침</button>
+    <button class="btn" id="bRefresh">새로고침</button>
   <button class="btn bell" id="bAlerts">알림<span class="badge" id="badge" hidden>0</span></button>
   <button class="btn" id="bSet">설정</button>
   <p class="note" id="note" role="status"></p>
@@ -56,6 +55,13 @@ button,input,select{font:inherit;color:inherit}
 .row .nm{flex:1}.row .nm b{display:block;font-family:'Inter Tight',sans-serif;font-size:16px}
 .row .sc{font-family:'Inter Tight',sans-serif;font-size:24px;font-weight:700;min-width:40px;text-align:right}
 .pill{font-size:12px;padding:3px 9px;border-radius:999px;white-space:nowrap;background:var(--bg);color:var(--sub)}
+.lab{font-family:'Inter Tight',sans-serif;font-weight:700;letter-spacing:.04em;border-radius:999px;padding:5px 14px;font-size:16px;white-space:nowrap;background:var(--holdbg);color:var(--hold)}
+.lab.BUY{background:var(--up);color:#fff}.lab.SELL{background:var(--dn);color:#fff}.lab.big{font-size:24px;padding:8px 22px}
+.row .one{display:block;font-size:14px;color:var(--ink);margin-top:6px;white-space:normal}
+.row{flex-wrap:wrap}.row .rt{display:flex;align-items:center;gap:10px;width:100%}
+.act{margin:0 16px 16px;padding:14px 16px;border-radius:10px;background:var(--bg);font-size:16px}.act.BUY{background:var(--upbg)}.act.SELL{background:var(--dnbg)}.act.HOLD{background:var(--holdbg)}
+details.more>summary,details.vfy>summary{padding:14px 16px;font-size:15px;font-weight:500;border-top:1px solid var(--line);min-height:48px}
+details.more[open]>summary{border-bottom:1px solid var(--line)}
 .pill.buy{background:var(--up);color:#fff}.pill.watch{background:var(--upbg);color:var(--up)}.pill.sell{background:var(--dn);color:#fff}.pill.hold{background:var(--holdbg);color:var(--hold)}
 .al{padding:10px 16px;border-top:1px solid var(--line);font-size:14px}.al.new{background:var(--upbg)}.al time{display:block;font-size:12px;color:var(--sub)}
 .panel{padding:14px 16px;display:grid;gap:12px}
@@ -74,7 +80,7 @@ button,input,select{font:inherit;color:inherit}
           <input id="iKey" type="password" autocomplete="off" placeholder="32자리 키 붙여넣기">
         </label>
         <div class="inl"><button class="btn pri" id="bKeySave">키 저장</button><button class="btn" id="bKeyShow">키 보기</button></div>
-        <p class="small" style="margin:0">키는 이 브라우저에만 저장돼요. 무료는 1분에 8번, 하루 800번까지예요. 미국 주식은 장이 끝난 뒤 하루 한 번만 받고, 장중에는 30분마다 현재가만 확인해요. 코인은 횟수 제한이 없어요.</p>
+        <p class="small" style="margin:0"><b id="use">시세 사용 0/800</b><br>키는 이 브라우저에만 저장돼요. 무료는 1분에 8번, 하루 800번까지예요. 미국 주식은 장이 끝난 뒤 하루 한 번만 받고, 장중에는 30분마다 현재가만 확인해요. 코인은 횟수 제한이 없어요.</p>
         <label>매매 비용 (한 번 사거나 팔 때, 수수료 포함 %)
           <input id="iCost" type="number" step="0.01" min="0" max="2" inputmode="decimal">
         </label>
@@ -113,7 +119,7 @@ button,input,select{font:inherit;color:inherit}
       <div class="sec"><p class="lbl"><b>관심종목</b><span id="upd"></span></p></div>
       <div id="list"></div>
     </section>
-    <p class="small" style="margin:0 4px">신호는 하루가 끝난 가격(종가)으로 정하고, 다음 날 첫 가격(시가)에 사고판다고 가정해요. 과거에 잘 맞았다고 앞으로도 맞는다는 보장은 없어요.</p>
+    <p class="small" style="margin:0 4px"><b class="up">BUY</b> 살 때 · <b style="color:var(--hold)">HOLD</b> 들고 있거나 기다릴 때 · <b class="dn">SELL</b> 팔 때<br>하루가 끝난 가격으로 판단해요. 과거에 잘 맞았다고 앞으로도 맞는다는 보장은 없어요.</p>
   </aside>
 
 <style>
@@ -130,7 +136,7 @@ button,input,select{font:inherit;color:inherit}
 .seg button.on{background:var(--ink);color:var(--bg)}
 .chk{display:grid;margin:0 0 6px;padding:0;list-style:none}
 .chk li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px dashed var(--line)}.chk li:first-child{border-top:0}
-.chk .ic{width:22px;flex:none;font-weight:700;text-align:center}.chk .v{margin-left:auto;font-family:'Inter Tight','Noto Sans KR',sans-serif;white-space:nowrap;font-size:14px;color:var(--sub)}
+.chk .ic{width:22px;flex:none;font-weight:700;text-align:center}.chk .v{margin-left:auto;font-family:'Inter Tight','Noto Sans KR',sans-serif;text-align:right;max-width:55%;font-size:14px;color:var(--sub)}
 .grp{font-size:13px;color:var(--sub);margin:10px 0 2px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 @media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hd h2{font-size:28px}.big .num{font-size:42px}}
@@ -463,7 +469,7 @@ async function getJSON(u) {
 /* Twelve Data 사용 횟수: 1분 8회를 넘지 않게 줄 세워 보내고 오늘 쓴 횟수를 셈 */
 const TD = { log: [] };
 function useToday() { const k = new Date().toISOString().slice(0, 10), u = LS.get('use', null); return u && u.d === k ? u : { d: k, n: 0 }; }
-function renderUse() { const u = useToday(); $('use').textContent = '시세 사용 ' + u.n + '/800'; }
+function renderUse() { const u = useToday(); $('use').textContent = '오늘 시세 사용 ' + u.n + '/800회'; }
 async function tdWait(cr) {
   for (;;) {
     const now = Date.now(); TD.log = TD.log.filter(x => now - x.t < 61000);
@@ -598,8 +604,8 @@ function checkAlert(it, a) {
   const pk = prev ? prev.split('@')[0] : '';
   S.last[it.id] = tag; LS.set('last', S.last);
   const lt = a.r.trades[a.r.trades.length - 1];
-  if (k === 'buy' && pk !== 'buy') pushAlert(it, k, '매수 신호 · ' + a.r.sig.how + ' · 다음 거래일 시가에 사는 자리');
-  else if (k === 'sell' && pk !== 'sell') pushAlert(it, k, '매도 신호 · ' + a.r.why + ' · 다음 거래일 시가에 파는 자리');
+  if (k === 'buy' && pk !== 'buy') pushAlert(it, k, 'BUY · ' + (a.r.risk ? '투자금의 ' + Math.round(a.r.sig.f * 100) + '%만 사세요' : '사세요') + ' (다음 거래일 시가 기준)');
+  else if (k === 'sell' && pk !== 'sell') pushAlert(it, k, 'SELL · ' + a.r.why + ' · 갖고 있다면 파세요');
   else if (prev && lt && lt.outD === a.lastD && /손절|수익 지키기/.test(lt.why)) pushAlert(it, 'stop', lt.why + ' 선에 닿았어요 · ' + money(lt.exit, it.src));
   else if (prev && k === 'watch' && pk === 'wait') pushAlert(it, k, '매수 관심 구간에 들어왔어요 · 점수 ' + a.st.sc.score);
 }
@@ -667,19 +673,40 @@ async function refresh(force) {
 }
 function reanalyze() { S.list.forEach(it => { const d = readBars(it.id); if (d && d.raw.length) { try { R[it.id] = analyze(it, d); } catch (e) {} } }); renderList(); renderDetail(); renderVerify(); }
 
+const COIN = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나', DOGE: '도지코인', ADA: '에이다', TRX: '트론', BNB: 'BNB' };
+function nameOf(it) {
+  if (it.src === 'upbit') { const c = it.sym.replace(/^KRW-/, ''); return (COIN[c] || c) + ' (업비트)'; }
+  if (it.src === 'binance') { const c = it.sym.replace(/(USDT|USDC|FDUSD)$/, ''); return (COIN[c] || c) + ' (바이낸스)'; }
+  return it.sym;
+}
+/* 할 일: BUY / HOLD / SELL 과 한 줄 설명 */
+function action(it, a) {
+  const r = a.r, sc = a.st && a.st.sc, P = Core.P;
+  if (!r || r.error) return { lab: 'HOLD', line: '가격 기록이 짧아서 아직 판단하지 못해요.' };
+  const m = v => esc(money(v, it.src)), e = nextEarn(it.id), en = e ? Core.weekdaysBetween(todayStr(), e) : 99;
+  const earnTxt = en <= 5 ? ' 실적 발표(' + esc(e) + ')가 곧이라 크게 움직일 수 있어요.' : '';
+  if (r.pend === 'buy') { const stop = r.sig.c - P.stopK * r.sig.a; return { lab: 'BUY', line: (r.risk ? '투자금의 <b>' + Math.round(r.sig.f * 100) + '%</b>만 사세요. ' : '사세요. ') + '<b>' + m(stop) + '</b> 아래로 내려가면 파세요.' }; }
+  if (r.pos && r.pend === 'sell') return { lab: 'SELL', line: '흐름이 꺾였어요. 갖고 있다면 파세요.' };
+  if (r.pos) return { lab: 'HOLD', line: '갖고 있다면 들고 계세요. <b>' + m(r.pos.stop) + '</b> 아래로 내려가면 파세요.' + earnTxt };
+  if (sc && !sc.C.trend) return { lab: 'SELL', line: '흐름이 꺾였어요. 갖고 있다면 파는 쪽이고, 새로 사지 마세요.' };
+  if (r.blocked === 'fear') return { lab: 'HOLD', line: '시장이 불안해서 새로 사는 건 기다리세요.' };
+  if (r.blocked === 'earn') return { lab: 'HOLD', line: '실적 발표(' + esc(e || '') + ')가 지난 뒤에 다시 볼게요. 지금 새로 사지 마세요.' };
+  if (a.st.key === 'watch') return { lab: 'HOLD', line: '곧 살 자리가 올 수 있어요. 신호를 기다리세요.' + earnTxt };
+  return { lab: 'HOLD', line: '갖고 있다면 들고 계세요. 새로 사는 건 신호를 기다리세요.' + earnTxt };
+}
 function renderList() {
   $('list').innerHTML = S.list.map(it => {
     const a = R[it.id] || {};
-    let right = '', sub = SRC[it.src];
+    let right = '', sub = SRC[it.src], one = '';
     if (a.loading && !a.st) right = '<span class="pill">받는 중</span>';
-    else if (a.err) right = '<span class="pill">' + (a.err === 'NOKEY' ? '키 필요' : '오류') + '</span>';
+    else if (a.err) { right = '<span class="pill">' + (a.err === 'NOKEY' ? '키 필요' : '오류') + '</span>'; one = '<span class="one small">' + (a.err === 'NOKEY' ? '설정에서 키를 넣어 주세요.' : '눌러서 오류 내용을 확인하세요.') + '</span>'; }
     else if (a.st) {
-      const p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0;
-      sub += ' · ' + esc(money(p, it.src)) + ' <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span>';
-      const z = accZone(a); if (z) sub += ' · <span class="up">' + (z === 2 ? '더 모으기' : '모으기') + '</span>';
-      right = '<span class="pill ' + a.st.key + '">' + a.st.label + '</span><span class="sc num">' + (a.st.sc ? a.st.sc.score : '-') + '</span>';
+      const p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, ac = action(it, a);
+      sub = esc(money(p, it.src)) + ' <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span>';
+      right = '<span class="lab ' + ac.lab + '">' + ac.lab + '</span>';
+      one = '<span class="one">' + ac.line + '</span>';
     }
-    return '<button class="row' + (it.id === S.sel ? ' on' : '') + '" data-id="' + esc(it.id) + '"><span class="nm"><b>' + esc(it.sym) + '</b><span class="small">' + sub + '</span></span>' + right + '</button>';
+    return '<button class="row' + (it.id === S.sel ? ' on' : '') + '" data-id="' + esc(it.id) + '"><span class="rt"><span class="nm"><b>' + esc(nameOf(it)) + '</b><span class="small">' + sub + '</span></span>' + right + '</span>' + one + '</button>';
   }).join('') || '<div class="sec small">설정에서 종목을 추가해 주세요.</div>';
 }
 function renderAlerts() {
@@ -746,14 +773,18 @@ function renderDetail() {
   if (a.err) { el.innerHTML = '<div class="empty"><h2>' + esc(it.sym) + ' 가격을 받지 못했어요</h2><p>' + esc(a.err) + '</p><button class="btn" id="bDel">관심종목에서 빼기</button></div>'; $('bDel').onclick = () => delItem(it.id); return; }
   if (!a.st) { el.innerHTML = '<div class="empty"><h2>' + esc(it.sym) + ' 받는 중</h2></div>'; return; }
   const r = a.r, sc = a.st.sc, p = priceOf(it, a), ch = a.prevC ? p / a.prevC - 1 : 0, P = Core.P;
-  let h = '<div class="hd"><div><h2>' + esc(it.sym) + '</h2><span class="small">' + SRC[it.src] + ' · ' + esc(a.lastD) + ' 종가까지 반영</span></div>'
-    + '<div><span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span>' + (LIVE[it.id] ? '<span class="small"> 현재가</span>' : '') + '</div>'
-    + '<div class="big"><span class="pill ' + a.st.key + '">' + a.st.label + '</span><div class="num">' + (sc ? sc.score : '-') + '</div><span class="small">매수 점수 · ' + NM(a.sk) + (a.auto ? ' (자동)' : '') + '</span></div></div>';
+  const ac = action(it, a);
+  let h = '<div class="hd"><div><h2>' + esc(nameOf(it)) + '</h2><span class="px">' + esc(money(p, it.src)) + '</span> <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></div>'
+    + '<div class="big"><span class="lab big ' + ac.lab + '">' + ac.lab + '</span></div></div>'
+    + '<p class="act ' + ac.lab + '">' + ac.line + '</p>';
   if (r.error) { el.innerHTML = h + '<div class="sec">' + esc(r.error) + '</div>'; return; }
-  h += sayBox(it, a) + accBox(it, a);
-  h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>장기 흐름선</span>' + (r.pos ? '<span class="lg"><i style="background:var(--dn)"></i>매도선</span>' : '') + '<span class="lg" style="color:var(--up)">▲ 산 날</span><span class="lg" style="color:var(--dn)">▼ 판 날</span></span>'
+  h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>흐름선</span>' + (r.pos ? '<span class="lg"><i style="background:var(--dn)"></i>파는 선</span>' : '') + '<span class="lg" style="color:var(--up)">▲ BUY</span><span class="lg" style="color:var(--dn)">▼ SELL</span></span>'
     + '<span class="seg" id="rng">' + [[126, '6개월'], [252, '1년'], [756, '3년'], [0, '전체']].map(([v, t]) => '<button data-v="' + v + '" class="' + (S.range === v ? 'on' : '') + '">' + t + '</button>').join('') + '</span></p>'
-    + '<div class="fig"><canvas id="cvP" aria-label="가격 차트"></canvas></div></div>';
+    + '<div class="fig"><canvas id="cvP" aria-label="가격 차트"></canvas></div>'
+    + '<p style="margin:12px 0 0">과거 ' + r.yrs.toFixed(1) + '년 동안 이대로 했다면 <b class="' + cls(r.ret) + '">' + pct(r.ret, 0) + '</b><br><span class="small">그냥 들고 있었으면 ' + pct(r.bh, 0) + ' · 가장 많이 빠졌을 때 ' + pct(r.mdd, 0) + ' (그냥 들고 있었으면 ' + pct(r.bhMdd, 0) + ')</span></p></div>'
+    + '<details class="more" id="more"' + (S.moreOpen ? ' open' : '') + '><summary>자세히 보기 (점수·조건·과거 기록)</summary>'
+    + '<div class="sec"><p class="lbl"><b>매수 점수 ' + (sc ? sc.score : '-') + '</b><span>' + NM(a.sk) + ' 규칙' + (a.auto ? ' (자동 선택)' : '') + ' · ' + esc(a.lastD) + ' 종가 기준</span></p></div>'
+    + sayBox(it, a) + accBox(it, a);
   if (sc) {
     const li = x => '<li><span class="ic ' + (x.ok ? 'up' : '') + '"' + (x.ok ? '' : ' style="color:var(--mut)"') + '>' + (x.ok ? '✓' : '·') + '</span><span>' + x.t + '</span><span class="v">' + esc(x.v) + ' · ' + x.p + '</span></li>';
     const grp = (k, g) => '<p class="grp">' + NM(k) + ' 조건 · ' + Math.round(g.pts) + '점</p><ul class="chk">' + g.items.map(li).join('') + '</ul>';
@@ -812,7 +843,9 @@ function renderDetail() {
       + tr.map(t => '<tr><td>' + esc(t.inD) + '</td><td>' + esc(t.outD) + '</td><td>' + esc(money(t.entry, it.src)) + '</td><td>' + esc(money(t.exit, it.src)) + '</td><td class="' + cls(t.ret) + '">' + pct(t.ret) + '</td><td>' + Math.round(t.f * 100) + '%</td><td>' + esc(t.how) + ' → ' + esc(t.why) + '</td></tr>').join('') + '</tbody></table></div>'
       : '<p class="small">이 기간에는 조건이 맞은 날이 없었어요.</p>')
     + '<p style="margin:12px 0 0"><button class="btn" id="bDel">관심종목에서 빼기</button></p></div>';
+  h += '</details>';
   el.innerHTML = h;
+  $('more').addEventListener('toggle', () => { S.moreOpen = $('more').open; drawAll(); });
   el.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.range = +b.dataset.v; LS.set('range', S.range); renderDetail(); });
   el.querySelectorAll('#pre button').forEach(b => b.onclick = () => { it.strat = b.dataset.v; LS.set('list', S.list); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); renderVerify(); });
   $('bDel').onclick = () => delItem(it.id);
@@ -830,10 +863,10 @@ function renderVerify() {
     return '<tr><td>' + esc(it.sym) + '</td>' + ks.map((k, i) => { const x = a.res[k]; if (x.error) return '<td>-</td>'; const better = rk[i] > bh; if (better) wins[k]++; return '<td>' + (k === top ? '<span class="star">★ </span>' : '') + '<span class="' + cls(x.cagr) + '">' + pct(x.cagr, 0) + '</span> <span class="small">/ ' + pct(x.mdd, 0) + '</span>' + (better ? '' : ' <span class="small">↓</span>') + '</td>'; }).join('')
       + '<td class="small">' + pct(a.r.bhCagr, 0) + ' / ' + pct(a.r.bhMdd, 0) + '</td></tr>';
   }).join('');
-  $('verify').innerHTML = '<div class="sec"><p class="lbl"><b>여러 종목으로 확인하기</b><span>칸마다 1년 평균 / 최악 손실</span></p><div class="scroll"><table><thead><tr><th>종목</th>' + ks.map(k => '<th>' + Core.STRATS[k].short + '</th>').join('') + '<th>들고 있기</th></tr></thead><tbody>' + body
+  $('verify').innerHTML = '<details class="vfy"><summary>여러 종목 함께 비교하기</summary><div class="sec"><p class="lbl"><b>여러 종목으로 확인하기</b><span>칸마다 1년 평균 / 최악 손실</span></p><div class="scroll"><table><thead><tr><th>종목</th>' + ks.map(k => '<th>' + Core.STRATS[k].short + '</th>').join('') + '<th>들고 있기</th></tr></thead><tbody>' + body
     + '<tr class="on"><td>가장 좋았던 횟수</td>' + ks.map(k => '<td>★ ' + best[k] + '</td>').join('') + '<td></td></tr>'
     + '<tr class="on"><td>들고 있기보다 나음</td>' + ks.map(k => '<td>' + wins[k] + '/' + rows.length + '</td>').join('') + '<td></td></tr></tbody></table></div>'
-    + '<p class="small" style="margin:8px 0 0">한 종목에서만 잘 맞는 규칙은 운일 수 있어요. 여러 종목에서 고루 ★가 많고 "들고 있기보다 나음"이 많은 규칙이 믿을 만해요. ↓는 위험 대비 성과가 그냥 들고 있기보다 못한 칸이에요.</p></div>';
+    + '<p class="small" style="margin:8px 0 0">한 종목에서만 잘 맞는 규칙은 운일 수 있어요. 여러 종목에서 고루 ★가 많고 "들고 있기보다 나음"이 많은 규칙이 믿을 만해요. ↓는 위험 대비 성과가 그냥 들고 있기보다 못한 칸이에요.</p></div></details>';
 }
 
 function col(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
