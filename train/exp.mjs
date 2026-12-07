@@ -17,36 +17,46 @@ function fitLR(X, Y, lam, iters = 200) {
 }
 function auc(p) { p = p.slice().sort((a, b) => a[0] - b[0]); let pos = 0, neg = 0, rs = 0; for (let i = 0; i < p.length;) { let j = i; while (j < p.length && p[j][0] === p[i][0]) j++; const rk = (i + j + 1) / 2; for (let k = i; k < j; k++) if (p[k][1]) { rs += rk; pos++; } else neg++; i = j; } return pos && neg ? (rs - pos * (pos + 1) / 2) / (pos * neg) : 0.5; }
 function spear(a, b) { const r = v => { const o = v.map((x, i) => [x, i]).sort((p, q) => p[0] - q[0]), out = new Array(v.length); o.forEach((x, k) => out[x[1]] = k); return out; }; const ra = r(a), rb = r(b), n = a.length, ma = (n - 1) / 2; let s = 0, sa = 0, sb = 0; for (let i = 0; i < n; i++) { s += (ra[i] - ma) * (rb[i] - ma); sa += (ra[i] - ma) ** 2; sb += (rb[i] - ma) ** 2; } return s / Math.sqrt(sa * sb); }
-for (const W of [2, 4, 13, 26, 52]) {
+/* 그 날짜에 실제로 S&P 500에 있던 종목만 (나중에 들어온 종목의 과거를 빼서 생존 편향 줄이기) */
+let PIT = null;
+try {
+  const ls = await (await fetch('https://api.github.com/repos/fja05680/sp500/contents', { headers: { 'User-Agent': 'x' } })).json();
+  const f = ls.find(x => /Historical Components/i.test(x.name) && /\.csv$/i.test(x.name));
+  const t = await (await fetch(f.download_url)).text();
+  PIT = t.trim().split('\n').slice(1).map(l => { const i = l.indexOf(','); return [l.slice(0, i), new Set(l.slice(i + 1).replace(/"/g, '').split(',').map(x => x.trim()))]; }).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  log('구성 종목 기록', PIT.length, PIT[0][0], PIT[PIT.length - 1][0]);
+} catch (e) { log('구성 종목 기록 실패', e.message); }
+const pitDates = PIT ? PIT.map(x => x[0]) : [];
+const inIdx = (sym, d) => { if (!PIT) return true; let lo = 0, hi = pitDates.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (pitDates[m] <= d) { r = m; lo = m + 1; } else hi = m - 1; } return r >= 0 && PIT[r][1].has(sym); };
+for (const W of [13, 26, 52]) {
   const H = W * 5, rows = [];
   for (const it of items) {
+    const sym = it.id.slice(3);
     for (const r of Model.feats(it.b, H, it.ctx)) {
       if (r.y == null) continue; const qi = qIdx.get(r.d); if (qi == null || qi % 5 !== 0 || qi + H >= Qc.length) continue;
       const qf = Qc[qi + H] / Qc[qi] - 1;
-      rows.push({ d: r.d, x: r.x.map(v => v == null || !isFinite(v) ? 0 : v), y: r.y, yr: r.f > qf ? 1 : 0, f: r.f, ex: r.f - qf });
+      rows.push({ d: r.d, pit: inIdx(sym, r.d), x: r.x.map(v => v == null || !isFinite(v) ? 0 : v), y: r.y, yr: r.f > qf ? 1 : 0, f: r.f, ex: r.f - qf });
     }
   }
-  /* 같은 날 종목들 사이 순위(0-1) */
-  const byD = new Map(); rows.forEach(r => { (byD.get(r.d) || byD.set(r.d, []).get(r.d)).push(r); });
-  for (const [, L] of byD) { RK.forEach((j, q) => { const s = L.map((r, k) => [r.x[j], k]).sort((a, b) => a[0] - b[0]); s.forEach(([, k], i) => { (L[k].rk || (L[k].rk = new Array(RK.length)))[q] = L.length > 1 ? i / (L.length - 1) : 0.5; }); }); }
-  const V = { A_abs: [r => r.x, 'y'], B_rel: [r => r.x, 'yr'], C_rel_rank: [r => r.x.concat(r.rk), 'yr'], D_rank_only: [r => r.rk, 'yr'], E_abs_rank: [r => r.x.concat(r.rk), 'y'] };
-  log('=== ' + W + '주 (H ' + H + ') rows ' + rows.length);
-  for (const [name, [fx, yk]] of Object.entries(V)) {
-    const res = [];
-    for (const [a, b] of FOLDS) {
-      const cut = new Date(Date.parse(a) - H * 1.5 * 864e5).toISOString().slice(0, 10);
-      const tr = rows.filter(r => r.d < cut), te = rows.filter(r => r.d >= a && r.d <= b);
-      if (tr.length < 5000 || te.length < 2000) continue;
-      const f = fitLR(tr.map(fx), tr.map(r => r[yk]), 0.1), sc = te.map(r => f(fx(r)));
-      const A = auc(te.map((r, k) => [sc[k], r[yk]]));
-      /* 날마다 종목들 사이 점수 순위와 시장 대비 수익의 상관 (rank IC), 상위 20% 시장 대비 평균 */
-      const g = new Map(); te.forEach((r, k) => { (g.get(r.d) || g.set(r.d, []).get(r.d)).push([sc[k], r.ex, r.f]); });
-      let ics = [], topEx = 0, topN = 0, allEx = 0, allN = 0, topF = 0, allF = 0;
-      for (const [, L] of g) { if (L.length < 30) continue; ics.push(spear(L.map(x => x[0]), L.map(x => x[1]))); const s = L.slice().sort((p, q) => q[0] - p[0]), n = Math.floor(L.length * 0.2); s.slice(0, n).forEach(x => { topEx += x[1]; topF += x[2]; topN++; }); L.forEach(x => { allEx += x[1]; allF += x[2]; allN++; }); }
-      const ic = ics.reduce((s, x) => s + x, 0) / ics.length;
-      res.push(a.slice(0, 4) + '-' + b.slice(2, 4) + ' AUC ' + A.toFixed(3) + ' IC ' + ic.toFixed(3) + ' 상위20% 시장대비 ' + (topEx / topN * 100).toFixed(2) + '% (전체 ' + (allEx / allN * 100).toFixed(2) + '%)');
+  for (const [tag, RR] of [['전체', rows], ['그때 S&P500만', rows.filter(r => r.pit)]]) {
+    const byD = new Map(); RR.forEach(r => { (byD.get(r.d) || byD.set(r.d, []).get(r.d)).push(r); });
+    for (const [, L] of byD) { RK.forEach((j, q) => { const s = L.map((r, k) => [r.x[j], k]).sort((a, b) => a[0] - b[0]); s.forEach(([, k], i) => { (L[k].rk || (L[k].rk = []))[q] = L.length > 1 ? i / (L.length - 1) : 0.5; }); }); }
+    const V = { D_rank_only: [r => r.rk, 'yr'], M_mom_only: [r => [r.rk[0], r.rk[1]], 'yr'], H_hi52_only: [r => [r.rk[2]], 'yr'] };
+    log('=== ' + W + '주 · ' + tag + ' rows ' + RR.length);
+    for (const [name, [fx, yk]] of Object.entries(V)) {
+      const res = [];
+      for (const [a, b] of FOLDS) {
+        const cut = new Date(Date.parse(a) - H * 1.5 * 864e5).toISOString().slice(0, 10);
+        const tr = RR.filter(r => r.d < cut && r.rk), te = RR.filter(r => r.d >= a && r.d <= b && r.rk);
+        if (tr.length < 5000 || te.length < 2000) continue;
+        const f = fitLR(tr.map(fx), tr.map(r => r[yk]), 0.01), sc = te.map(r => f(fx(r)));
+        const g = new Map(); te.forEach((r, k) => { (g.get(r.d) || g.set(r.d, []).get(r.d)).push([sc[k], r.ex]); });
+        let ics = [], topEx = 0, topN = 0, allEx = 0, allN = 0;
+        for (const [, L] of g) { if (L.length < 30) continue; ics.push(spear(L.map(x => x[0]), L.map(x => x[1]))); const s = L.slice().sort((p, q) => q[0] - p[0]), n = Math.floor(L.length * 0.2); s.slice(0, n).forEach(x => { topEx += x[1]; topN++; }); L.forEach(x => { allEx += x[1]; allN++; }); }
+        res.push(a.slice(0, 4) + ' IC ' + (ics.reduce((s, x) => s + x, 0) / ics.length).toFixed(3) + ' 상위-전체 ' + ((topEx / topN - allEx / allN) * 100).toFixed(1) + '%p');
+      }
+      log(name.padEnd(12), res.join(' | '));
     }
-    log(name.padEnd(12), res.join(' | '));
   }
 }
 log('실험 끝');
