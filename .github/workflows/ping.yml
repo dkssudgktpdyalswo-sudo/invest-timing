@@ -1,0 +1,7 @@
+name: ping
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -s -o /dev/null -w "%{http_code}" -A "Mozilla/5.0" "https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=5d&interval=1d"; echo; curl -s -o /dev/null -w "%{http_code}" "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=5"; echo; curl -s -o /dev/null -w "%{http_code}" "https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=5"; echo; curl -s -o /dev/null -w "%{http_code}" "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"; echo; curl -s -o /dev/null -w "%{http_code}" "https://api.upbit.com/v1/candles/days?market=KRW-BTC&count=5"; echo
