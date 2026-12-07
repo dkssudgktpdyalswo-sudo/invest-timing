@@ -660,7 +660,7 @@ var Model = (function () {
   /* 앞으로 걸어가며 시험: 각 구간은 그 전 기록으로만 배운 점수로 매김 → 점수대별 '배울 때 안 쓴' 성적 */
   var FOLDS = [[0.55, 0.7], [0.7, 0.85], [0.85, 1]];
   function walk(sets, lam, mask) {
-    var bins = [0, 1, 2, 3, 4].map(function () { return { n: 0, w: 0, f: 0 }; }), ws = [], N = 0, W = 0;
+    var bins = [0, 1, 2, 3, 4].map(function () { return { n: 0, w: 0, f: 0 }; }), ws = [], N = 0, W = 0, folds = [];
     FOLDS.forEach(function (F) {
       var tr = [], te = [];
       sets.forEach(function (s) {
@@ -669,18 +669,33 @@ var Model = (function () {
         var t0 = L[a].i; for (var k = 0; k < b; k++) { var r = L[k]; if (k >= a) te.push(r); else if (r.i + s.it.H < t0) tr.push(r); }
       });
       if (tr.length < 200 || te.length < 60) return;
-      var mt = fit(tr, lam, mask), q = quants(mt, tr); ws.push(mt.w.slice());
-      te.forEach(function (r) { var g = bins[Math.min(4, Math.floor(pctlQ(q, logit(mt, r.x)) / 20))], k = r.k || 1; g.n += k; g.w += r.y * k; g.f += r.f * k; N += k; W += r.y * k; });
+      var mt = fit(tr, lam, mask), q = quants(mt, tr), pr = [], fo = { n: 0, w: 0, f: 0, tn: 0, tw: 0, tf: 0, from: te[0].d, to: te[0].d }; ws.push(mt.w.slice());
+      te.forEach(function (r) { var l = logit(mt, r.x), sc = pctlQ(q, l), g = bins[Math.min(4, Math.floor(sc / 20))], k = r.k || 1; g.n += k; g.w += r.y * k; g.f += r.f * k; N += k; W += r.y * k; pr.push([l, r.y]);
+        fo.n += k; fo.w += r.y * k; fo.f += r.f * k; if (sc >= 80) { fo.tn += k; fo.tw += r.y * k; fo.tf += r.f * k; } if (r.d < fo.from) fo.from = r.d; if (r.d > fo.to) fo.to = r.d; });
+      folds.push({ from: fo.from, to: fo.to, auc: auc(pr), all: fo.w / fo.n, fa: fo.f / fo.n, top: fo.tn ? fo.tw / fo.tn : null, ta: fo.tn ? fo.tf / fo.tn : null });
     });
-    return { bins: bins, all: N ? W / N : null, n: N, ws: ws };
+    return { bins: bins, all: N ? W / N : null, n: N, ws: ws, folds: folds };
   }
   /* 시기마다 배운 방향이 + 와 - 로 뒤집히는 데이터 */
   function flips(ws, mask) { var o = []; if (ws.length < 2) return o; for (var j = 0; j < D; j++) { if (mask[j]) continue; var p = 0, n = 0; ws.forEach(function (w) { if (w[j] > 0.02) p++; else if (w[j] < -0.02) n++; }); if (p && n) o.push(j); } return o; }
+  function makeSets(items) {
+    return items.map(function (it) {
+      var rows = feats(it.b, it.H, it.ctx), lab = rows.filter(function (r) { return r.y != null; });
+      if (it.tr) { var st = it.tr === true ? 3 : it.tr; lab = lab.filter(function (r, k) { return k % st === 0; }); lab.forEach(function (r) { r.k = st; }); if (it.lite) rows = []; }
+      return { id: it.id, it: it, rows: rows, lab: lab };
+    });
+  }
+  /* 규제 강도 고르기: 앞으로 걸어가는 시험의 평균 맞히는 정도로 비교 */
+  function tune(items, lams) {
+    var sets = makeSets(items), out = [];
+    lams.forEach(function (l) { var w = walk(sets, l, null), a = w.folds.map(function (f) { return f.auc; }); out.push({ lam: l, auc: a.length ? a.reduce(function (s, x) { return s + x; }, 0) / a.length : 0, folds: a }); });
+    return out;
+  }
   /* items: [{id, b, H, ctx}]. saved가 있으면 다시 배우지 않음. */
   function build(items, lam, saved) {
     lam = lam == null ? 0.05 : lam;
     /* 학습용 종목은 3일에 하루만 써서 계산을 줄이고, 횟수를 셀 때는 3배로 침 */
-    var sets = items.map(function (it) { var rows = feats(it.b, it.H, it.ctx), lab = rows.filter(function (r) { return r.y != null; }); if (it.tr) { lab = lab.filter(function (r, k) { return k % 3 === 0; }); lab.forEach(function (r) { r.k = 3; }); } return { id: it.id, it: it, rows: rows, lab: lab }; });
+    var sets = makeSets(items);
     var all = [], otr = [], ote = [], itr = [], ite = [];
     sets.forEach(function (s) {
       var L = s.lab, H = s.it.H; all = all.concat(L);
@@ -723,7 +738,7 @@ var Model = (function () {
       if (fl.length && left >= 3) { fl.forEach(function (j) { mask[j] = true; flip.push(FE[j].k); }); cal = walk(sets, lam, mask); }
       var Kq = 8;
       cal.bins.forEach(function (g) { g.r = g.n ? g.w / g.n : null; g.fa = g.n ? g.f / g.n : null; g.lift = g.n && cal.all != null ? g.r - cal.all : 0; g.eff = g.n / (Math.max(1, Hc) * Math.sqrt(nSym)); g.liftS = g.lift * g.eff / (g.eff + Kq); g.ind = g.n / Math.max(1, Hc); });
-      delete cal.ws; cal.H = Hc;
+      delete cal.ws; cal.H = Hc; cal.lam = lam;
       if (cal.n < 100) cal = null;
       if (otr.length >= 200 && ote.length >= 100) {
         val = evalSplit(otr, ote, lam, mask);
@@ -754,7 +769,56 @@ var Model = (function () {
     });
     return { ok: true, val: val, before: before, groups: groups, cal: cal, flip: flip, solo: solo, per: per, used: m.used, n: nAll, nTr: nTr, saved: { m: m, val: val, before: before, groups: groups, q: q, allRate: allRate, n: nAll, cal: cal, flip: flip, solo: solo, nTr: nTr } };
   }
-  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, auc: auc, logit: logit, season: season, postEarn: postEarn };
+  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, tune: tune, auc: auc, logit: logit, season: season, postEarn: postEarn };
+})();
+</script>
+
+<script id="ctx">
+/* 앱과 서버 학습이 같이 쓰는 데이터 계산 (같은 코드라야 점수 기준이 맞음) */
+var Ctx = (function () {
+const done = d => d.partial ? d.raw.slice(0, -1) : d.raw;
+function relLog(a, n) { n = n || 252; const out = new Array(a.length).fill(null); let s = 0, k = 0; for (let i = 0; i < a.length; i++) { if (a[i] != null && a[i] > 0) { s += a[i]; k++; } if (i >= n && a[i - n] != null && a[i - n] > 0) { s -= a[i - n]; k--; } if (k > Math.min(60, n / 2) && a[i] != null && a[i] > 0) out[i] = Math.log(a[i] / (s / k)); } return out; }
+function ratioTrend(bars, A, B, n) {
+  if (!A || !B) return null;
+  const bm = new Map(B.map(x => [x.d, x.c])), r = [];
+  A.forEach(x => { const bc = bm.get(x.d); if (bc) r.push({ d: x.d, c: Math.log(x.c / bc) }); });
+  if (r.length < n + 10) return null;
+  const rc = r.map(x => x.c), sm = Core.sma(rc, n);
+  return Core.alignVal(bars, r, j => sm[j] == null ? null : rc[j] - sm[j]);
+}
+function trendOf(bars, A, n) { if (!A || A.length < n + 10) return null; const ac = A.map(x => x.c), sm = Core.sma(ac, n); return Core.alignVal(bars, A, j => sm[j] ? Math.log(ac[j] / sm[j]) : null); }
+function trimGap(b, coin) {
+  const lim = coin ? 10 : 45; let k = 0;
+  for (let i = 1; i < b.length; i++) if ((Date.parse(b[i].d) - Date.parse(b[i - 1].d)) / 864e5 > lim) k = i;
+  return { bars: k ? b.slice(k) : b, gap: k ? { from: b[k - 1].d, to: b[k].d } : null };
+}
+function build(it, bars, E) {
+  const MK = E.MK, EXT = E.EXT, XB = E.XB || {}, coin = E.coin, linked = !!E.linked;
+  const mkD = coin ? MK[it.src] : MK.us;
+  let mk = null, mkPos = null, fear = null, kimchi = null;
+  if (mkD && !(it.src === 'us' && it.sym === 'QQQ') && !(coin && /^(KRW-BTC|BTCUSDT)$/.test(it.sym))) {
+    const mb = done(mkD), mc = mb.map(x => x.c), ms = Core.sma(mc, 200);
+    mk = Core.alignVal(bars, mb, j => mc[j]); mkPos = Core.alignVal(bars, mb, j => ms[j] ? Math.log(mc[j] / ms[j]) : null);
+  } else if (mkD) { const mb = done(mkD), mc = mb.map(x => x.c), ms = Core.sma(mc, 200); mkPos = Core.alignVal(bars, mb, j => ms[j] ? Math.log(mc[j] / ms[j]) : null); }
+  if (!coin && MK.vix && done(MK.vix).length > 300) { const vb = done(MK.vix), rl = relLog(vb.map(x => x.c)); fear = Core.alignVal(bars, vb, j => rl[j]); }
+  else if (!coin && MK.etf_VIXY && done(MK.etf_VIXY).length > 300) { const vb = done(MK.etf_VIXY), rl = relLog(vb.map(x => x.c), 60); fear = Core.alignVal(bars, vb, j => rl[j]); }
+  else if (mkD) { const mb = done(mkD), rv = Core.rvol(mb.map(x => x.c), 20, coin ? 365 : 252), rl = relLog(rv); fear = Core.alignVal(bars, mb, j => rl[j]); }
+  if (it.src === 'upbit' && MK.fx && XB[it.id]) { const fb = done(MK.fx), xb = done(XB[it.id]), fx = Core.alignVal(bars, fb, j => fb[j].c), xc = Core.alignVal(bars, xb, j => xb[j].c); kimchi = bars.map((x, i) => fx[i] && xc[i] ? x.c / (xc[i] * fx[i]) - 1 : null); }
+  const ef = sy => MK['etf_' + sy] ? done(MK['etf_' + sy]) : null, btcD = MK.binance || MK.upbit;
+  const out = { mk, mkPos, fear, kimchi, earn: coin ? null : (E.earn || []) };
+  out.credit = ratioTrend(bars, ef('HYG'), ef('IEF'), 50); out.small = ratioTrend(bars, ef('IWM'), ef('SPY'), 50);
+  out.dollar = trendOf(bars, ef('UUP'), 50); out.rates = trendOf(bars, ef('IEF'), 50);
+  if (!coin) { out.breadth = ratioTrend(bars, ef('RSP'), ef('SPY'), 50); const se = E.se; if (se && MK.us) out.sector = ratioTrend(bars, ef(se), done(MK.us), 50); }
+  if (linked && btcD) out.btc = trendOf(bars, done(btcD), 100);
+  if (coin || linked) {
+    if (EXT.fng) out.fng = Core.alignVal(bars, EXT.fng, j => (EXT.fng[j].c - 50) / 50);
+    if (EXT.stable) { const sc = EXT.stable.map(x => x.c); out.stable = Core.alignVal(bars, EXT.stable, j => j >= 30 && sc[j - 30] > 0 ? Math.log(sc[j] / sc[j - 30]) : null); }
+    if (EXT.hash) { const hc = EXT.hash.map(x => x.c), a = Core.sma(hc, 30), b2 = Core.sma(hc, 60); out.hash = Core.alignVal(bars, EXT.hash, j => a[j] && b2[j] ? Math.log(a[j] / b2[j]) : null); }
+  }
+  if (coin && EXT.funding) { const fc = EXT.funding.map(x => x.c); out.funding = Core.alignVal(bars, EXT.funding, j => j >= 6 ? fc.slice(j - 6, j + 1).reduce((s, v) => s + v, 0) / 7 * 1000 : null); }
+  return out;
+}
+return { build, relLog, ratioTrend, trendOf, trimGap, done };
 })();
 </script>
 
@@ -1056,11 +1120,6 @@ async function readTraining() {
 }
 
 /* 같은 코드를 다른 회사가 다시 쓰는 경우가 있어서, 오래 거래가 끊긴 구간이 있으면 그 뒤만 씀 */
-function trimGap(b, coin) {
-  const lim = coin ? 10 : 45; let k = 0;
-  for (let i = 1; i < b.length; i++) if ((Date.parse(b[i].d) - Date.parse(b[i - 1].d)) / 864e5 > lim) k = i;
-  return { bars: k ? b.slice(k) : b, gap: k ? { from: b[k - 1].d, to: b[k].d } : null };
-}
 const LEV = /(\b[2-5]x\b|\b[2-5]X\b|leveraged|inverse|ultra|bull |bear |daily target|-1x|short)/i;
 async function loadName(it) {
   if (it.src !== 'us' || !S.key) return;
@@ -1166,41 +1225,8 @@ async function refresh(force) {
 }
 function reanalyze() { S.list.forEach(it => { const d = readBars(it.id); if (d && d.raw.length) { try { R[it.id] = analyze(it, d); } catch (e) {} } }); buildModel(false).then(() => { renderList(); renderDetail(); renderVerify(); }); }
 /* 지금 값이 최근 n일 평균보다 얼마나 높은지(로그). VIXY는 시간이 지날수록 값이 깎이는 상품이라 60일로 짧게 봄 */
-function relLog(a, n) { n = n || 252; const out = new Array(a.length).fill(null); let s = 0, k = 0; for (let i = 0; i < a.length; i++) { if (a[i] != null && a[i] > 0) { s += a[i]; k++; } if (i >= n && a[i - n] != null && a[i - n] > 0) { s -= a[i - n]; k--; } if (k > Math.min(60, n / 2) && a[i] != null && a[i] > 0) out[i] = Math.log(a[i] / (s / k)); } return out; }
-function ctxFor(it, bars) {
-  const coin = isCoin(it), mkD = coin ? MK[it.src] : MK.us;
-  let mk = null, mkPos = null, fear = null, kimchi = null;
-  if (mkD && !(it.src === 'us' && it.sym === 'QQQ') && !(coin && /^(KRW-BTC|BTCUSDT)$/.test(it.sym))) {
-    const mb = done(mkD), mc = mb.map(x => x.c), ms = Core.sma(mc, 200);
-    mk = Core.alignVal(bars, mb, j => mc[j]); mkPos = Core.alignVal(bars, mb, j => ms[j] ? Math.log(mc[j] / ms[j]) : null);
-  } else if (mkD) { const mb = done(mkD), mc = mb.map(x => x.c), ms = Core.sma(mc, 200); mkPos = Core.alignVal(bars, mb, j => ms[j] ? Math.log(mc[j] / ms[j]) : null); }
-  if (!coin && MK.vix && done(MK.vix).length > 300) { const vb = done(MK.vix), rl = relLog(vb.map(x => x.c)); fear = Core.alignVal(bars, vb, j => rl[j]); }
-  else if (!coin && MK.etf_VIXY && done(MK.etf_VIXY).length > 300) { const vb = done(MK.etf_VIXY), rl = relLog(vb.map(x => x.c), 60); fear = Core.alignVal(bars, vb, j => rl[j]); }
-  else if (mkD) { const mb = done(mkD), rv = Core.rvol(mb.map(x => x.c), 20, coin ? 365 : 252), rl = relLog(rv); fear = Core.alignVal(bars, mb, j => rl[j]); }
-  if (it.src === 'upbit' && MK.fx && XB[it.id]) { const fb = done(MK.fx), xb = done(XB[it.id]), fx = Core.alignVal(bars, fb, j => fb[j].c), xc = Core.alignVal(bars, xb, j => xb[j].c); kimchi = bars.map((x, i) => fx[i] && xc[i] ? x.c / (xc[i] * fx[i]) - 1 : null); }
-  const ef = sy => MK['etf_' + sy] ? done(MK['etf_' + sy]) : null, btcD = MK.binance || MK.upbit;
-  const out = { mk, mkPos, fear, kimchi, earn: coin ? null : earnDates(it.id) };
-  out.credit = ratioTrend(bars, ef('HYG'), ef('IEF'), 50); out.small = ratioTrend(bars, ef('IWM'), ef('SPY'), 50);
-  out.dollar = trendOf(bars, ef('UUP'), 50); out.rates = trendOf(bars, ef('IEF'), 50);
-  if (!coin) { out.breadth = ratioTrend(bars, ef('RSP'), ef('SPY'), 50); const se = sectorEtf(it); if (se && MK.us) out.sector = ratioTrend(bars, ef(se), done(MK.us), 50); }
-  if (linked(it) && btcD) out.btc = trendOf(bars, done(btcD), 100);
-  if (coin || linked(it)) {
-    if (EXT.fng) out.fng = Core.alignVal(bars, EXT.fng, j => (EXT.fng[j].c - 50) / 50);
-    if (EXT.stable) { const sc = EXT.stable.map(x => x.c); out.stable = Core.alignVal(bars, EXT.stable, j => j >= 30 && sc[j - 30] > 0 ? Math.log(sc[j] / sc[j - 30]) : null); }
-    if (EXT.hash) { const hc = EXT.hash.map(x => x.c), a = Core.sma(hc, 30), b2 = Core.sma(hc, 60); out.hash = Core.alignVal(bars, EXT.hash, j => a[j] && b2[j] ? Math.log(a[j] / b2[j]) : null); }
-  }
-  if (coin && EXT.funding) { const fc = EXT.funding.map(x => x.c); out.funding = Core.alignVal(bars, EXT.funding, j => j >= 6 ? fc.slice(j - 6, j + 1).reduce((s, v) => s + v, 0) / 7 * 1000 : null); }
-  return out;
-}
-function ratioTrend(bars, A, B, n) {
-  if (!A || !B) return null;
-  const bm = new Map(B.map(x => [x.d, x.c])), r = [];
-  A.forEach(x => { const bc = bm.get(x.d); if (bc) r.push({ d: x.d, c: Math.log(x.c / bc) }); });
-  if (r.length < n + 10) return null;
-  const rc = r.map(x => x.c), sm = Core.sma(rc, n);
-  return Core.alignVal(bars, r, j => sm[j] == null ? null : rc[j] - sm[j]);
-}
-function trendOf(bars, A, n) { if (!A || A.length < n + 10) return null; const ac = A.map(x => x.c), sm = Core.sma(ac, n); return Core.alignVal(bars, A, j => sm[j] ? Math.log(ac[j] / sm[j]) : null); }
+const relLog = Ctx.relLog, trimGap = Ctx.trimGap;
+function ctxFor(it, bars) { const coin = isCoin(it); return Ctx.build(it, bars, { MK, EXT, XB, coin, linked: linked(it), se: !coin && it.src === 'us' ? sectorEtf(it) : null, earn: coin ? null : earnDates(it.id) }); }
 function Hb(it) { return Math.max(3, Math.round(S.hz.w * (isCoin(it) ? 7 : 5))); }
 /* 주식과 코인은 따로 배우고, 기준 종목(QQQ, 비트코인)을 늘 같이 넣어서 관심종목 구성에 덜 흔들리게 함.
    배운 기준은 하루(새 종가가 들어올 때까지) 저장해 두고 그대로 씀. */

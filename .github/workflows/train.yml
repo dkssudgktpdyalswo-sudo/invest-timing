@@ -1,0 +1,42 @@
+name: train
+on:
+  schedule:
+    - cron: '40 22 * * *'
+  workflow_dispatch:
+    inputs:
+      only_w:
+        description: '특정 기간(주)만, 예: 13,52'
+        required: false
+  push:
+    branches: [main]
+    paths: ['train/**', '.github/workflows/train.yml', 'index.html']
+permissions:
+  contents: write
+concurrency:
+  group: train
+  cancel-in-progress: true
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/cache@v4
+        with:
+          path: .data
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+      - name: train
+        env:
+          ONLY_W: ${{ github.event.inputs.only_w }}
+        run: node --max-old-space-size=6144 train/run.mjs
+      - name: publish
+        run: |
+          cd out
+          git init -q -b models
+          git add .
+          git -c user.name=trainer -c user.email=trainer@users.noreply.github.com commit -qm "models $(date -u +%F)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" models
