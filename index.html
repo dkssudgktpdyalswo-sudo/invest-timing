@@ -1732,6 +1732,22 @@ $('iCsv').onchange = async () => {
 let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(drawAll, 80); }).observe($('detail'));
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll); } catch (e) {}
 setInterval(() => refresh(false), 10 * 6e4);
+/* 링크 한 번으로 보유 넣기: 주소 끝 #import=... (주소창에만 있고 서버로는 안 감) */
+function importFromHash() {
+  const mm = location.hash.match(/^#import=([A-Za-z0-9_-]+)/); if (!mm) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let d; try { d = JSON.parse(decodeURIComponent(escape(atob(mm[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { note('가져오기 링크가 깨졌어요.'); return; }
+  const L = (d.l || []).filter(x => x && /^[A-Z0-9.\-]{1,12}$/.test(x.s) && x.q > 0);
+  if (!L.length || !confirm('미국 주식 보유 ' + L.length + '종목' + (d.u != null ? '과 달러 현금' : '') + '을 넣을까요?\n(여기 없는 미국 주식 보유는 지워요)')) return;
+  const names = LS.get('names', {});
+  L.forEach(x => { const id = 'us:' + x.s; if (!S.list.some(y => y.id === id)) S.list.push({ id, sym: x.s, src: 'us', strat: 'auto' }); if (x.n) names[id] = Object.assign({}, names[id] || {}, { name: String(x.n).slice(0, 80) }); });
+  Object.keys(S.hold).forEach(id => { if (id.startsWith('us:') && !L.some(x => 'us:' + x.s === id)) delete S.hold[id]; });
+  L.forEach(x => { S.hold['us:' + x.s] = { avg: +x.a || 0, qty: +x.q }; });
+  if (d.u != null && +d.u >= 0) S.cash.usd = +d.u;
+  LS.set('list', S.list); LS.set('names', names); LS.set('hold', S.hold); LS.set('cash', S.cash);
+  note('보유 ' + L.length + '종목을 넣었어요.');
+}
+importFromHash();
 S.view = 'list'; document.body.dataset.v = 'list'; history.replaceState({ v: 'list' }, '');
 renderUse(); renderHz(); renderList(); renderAlerts();
 if (!S.key && S.list.some(x => x.src === 'us')) go('set');
