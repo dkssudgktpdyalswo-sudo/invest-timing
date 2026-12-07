@@ -1,0 +1,24 @@
+name: experiment
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['train/exp.mjs']
+concurrency:
+  group: exp
+  cancel-in-progress: true
+jobs:
+  exp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/cache/restore@v4
+        with:
+          path: .data
+          key: data-none
+          restore-keys: data-
+      - run: node --max-old-space-size=6144 train/exp.mjs
