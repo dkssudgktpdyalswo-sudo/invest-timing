@@ -9,7 +9,7 @@ on:
         required: false
   push:
     branches: [main]
-    paths: ['train/**', '.github/workflows/train.yml', 'index.html']
+    paths: ['train/**']
 permissions:
   contents: write
 concurrency:

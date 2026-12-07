@@ -1107,8 +1107,8 @@ function trainList() {
   const co = TRAIN_COIN.filter(sy => !S.list.some(x => x.id === 'binance:' + sy)).map(sy => ({ id: 'binance:' + sy, sym: sy, src: 'binance', tr: true }));
   return co.concat(us);
 }
-async function loadTraining() {
-  const all = trainList(); let k = 0;
+async function loadTraining(need) {
+  const all = trainList().filter(it => !need || need[isCoin(it) ? 'coin' : 'stock']); let k = 0;
   for (const it of all) { k++; try { await loadTrain(it, k, all.length); } catch (e) {} }
   TRAIN_IT = all;
 }
@@ -1217,7 +1217,8 @@ async function refresh(force) {
     await livePrices(force);
     if (!built) { await buildModel(false); renderList(); renderDetail(); }
     await loadExtras();
-    await loadTraining();
+    const needTr = { stock: !(await remoteModel('stock', S.hz.w, true)), coin: !(await remoteModel('coin', S.hz.w, true)) };
+    if (needTr.stock || needTr.coin) await loadTraining(needTr);
     note('점수 계산 중'); await buildModel(true); scoreAlerts();
     note('');
     $('upd').textContent = nowStr().slice(5) + ' 기준';
@@ -1246,6 +1247,15 @@ function srcSig(c) {
   const e = c === 'coin' || S.list.some(linked) ? ['fng', 'stable', 'hash', 'funding'].filter(k => EXT[k]).join(',') : '';
   return t + '|' + e + '|' + (c === 'stock' ? S.list.filter(x => x.src === 'us').map(sectorEtf).filter(Boolean).sort().join(',') : '');
 }
+/* 서버(GitHub)가 매일 수백 종목으로 배운 기준. 없거나 안 맞으면 휴대폰에서 직접 배움 */
+const REMOTE = 'https://raw.githubusercontent.com/dkssudgktpdyalswo-sudo/invest-timing/models/';
+const FE_SIG = () => Model.FE.map(f => f.k).join(',');
+async function remoteModel(c, w, net) {
+  const k = 'rm_' + c + '_' + w, cc = LS.get(k, null), ok = j => j && j.v === 3 && j.fe === FE_SIG() && j.saved && j.saved.m && 'cal' in j.saved;
+  if (!net || (cc && Date.now() - cc.t < 6 * 36e5)) return cc && ok(cc.j) ? cc.j : null;
+  try { const r = await fetch(REMOTE + c + '_' + w + '.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (ok(j)) { LS.set(k, { t: Date.now(), j }); return j; } } } catch (e) {}
+  return cc && ok(cc.j) ? cc.j : null;
+}
 /* 주식과 코인은 따로 배우고 기준 종목(QQQ, 비트코인)을 늘 같이 넣음. 배운 기준은 하루 동안 그대로 씀.
    final=false일 때는 새로 배우지 않고 저장된 기준(어제 것이라도)으로만 계산. */
 async function buildModel(final) {
@@ -1258,6 +1268,11 @@ async function buildModel(final) {
       const refIt = c === 'stock' ? MKT.us : (MK.binance ? MKT.binance : MKT.upbit), refD = c === 'stock' ? MK.us : (MK.binance || MK.upbit);
       if (refD && !items.some(x => x.id === refIt.id)) { const rb = trimGap(done(refD), c === 'coin').bars; if (rb.length >= 250) items.push(itemFor(refIt, rb)); }
       const last = items.reduce((m, x) => x.b[x.b.length - 1].d > m ? x.b[x.b.length - 1].d : m, '');
+      const rm = await remoteModel(c, S.hz.w, final);
+      if (rm) {
+        const res = Model.build(items, null, rm.saved);
+        if (res.ok) { Object.assign(out.per, res.per); out.cls[c] = { val: res.val, before: res.before, groups: res.groups, cal: res.cal, flip: res.flip || [], solo: res.solo || [], n: res.n, nTr: 0, at: rm.at.slice(5, 16).replace('T', ' '), prov: false, used: res.used, remote: { nSym: rm.nSym, from: rm.from, to: rm.to, lam: rm.lam } }; out.ok = true; continue; }
+      }
       const trB = TRAIN_IT.filter(f).map(it => { const d = TRM[it.id]; if (!d) return null; const b = trimGap(done(d), c === 'coin').bars; return b.length >= 250 ? [it, b] : null; }).filter(Boolean);
       const key = c + '|' + S.hz.w + '|' + last + '|' + srcSig(c) + '|t' + trB.length + '|v3', sk = 'mdl3_' + c + '_' + S.hz.w, sv = LS.get(sk, null);
       const okSaved = sv && sv.saved && sv.saved.m && sv.saved.m.w.length === Model.FE.length && 'cal' in sv.saved;
@@ -1526,7 +1541,8 @@ function whyTab(it, a) {
       + cal.bins.map((g, k) => '<div class="' + (k === m.b5 ? 'on' : '') + '"' + (g.ind < 5 ? ' style="opacity:.45"' : '') + '><small>' + (g.r == null ? '-' : pP(g.r)) + '</small><i style="height:' + (g.r == null ? 2 : Y(g.r)).toFixed(0) + 'px"></i><span>' + (k * 20) + '-' + (k * 20 + 20) + (k === m.b5 ? '<br>오늘' : '') + '</span></div>').join('')
       + '<b class="avg" style="bottom:' + (Y(cal.all) + 34).toFixed(0) + 'px"></b></div>'
       + '<p class="cap">점수별로 ' + hz + ' 뒤 오른 비율 · 점선은 평균 ' + pP(cal.all) + (cal.bins.some(g => g.ind < 5 && g.n) ? ' · 흐린 막대는 사례가 적어요' : '') + '</p>'
-      + (v ? '<p class="verdict">' + (v.top - v.bot >= 0.1 ? '점수가 높을수록 확실히 더 올랐어요.' : v.top - v.bot >= 0.04 ? '점수가 높을수록 조금 더 올랐어요.' : v.top - v.bot <= -0.04 ? '이 기간엔 반대로 맞았어요. 참고만 하세요.' : '이 기간엔 점수 차이가 크지 않았어요. 참고만 하세요.') + '</p>' : '') + '</div>';
+      + (v ? '<p class="verdict">' + (v.top - v.bot >= 0.1 ? '점수가 높을수록 확실히 더 올랐어요.' : v.top - v.bot >= 0.04 ? '점수가 높을수록 조금 더 올랐어요.' : v.top - v.bot <= -0.04 ? '이 기간엔 반대로 맞았어요. 참고만 하세요.' : '이 기간엔 점수 차이가 크지 않았어요. 참고만 하세요.') + '</p>' : '')
+      + (cal.folds && cal.folds.length ? '<div class="scroll" style="margin-top:10px"><table><thead><tr><th>시험 기간</th><th>80점 이상</th><th>전체</th></tr></thead><tbody>' + cal.folds.map(f => '<tr><td>' + esc(f.from.slice(0, 7)) + ' - ' + esc(f.to.slice(0, 7)) + '</td><td>' + (f.top == null ? '-' : pP(f.top) + ' <span class="small ' + cls(f.ta) + '">' + pct(f.ta, 1) + '</span>') + '</td><td>' + pP(f.all) + ' <span class="small ' + cls(f.fa) + '">' + pct(f.fa, 1) + '</span></td></tr>').join('') + '</tbody></table></div><p class="cap">기간마다 그 전 기록으로만 배워서 매긴 점수예요. 오른 비율과 평균 수익이에요.</p>' : '') + '</div>';
   }
   return h + bizBox(it);
 }
@@ -1573,7 +1589,7 @@ function dataSection(it, a, CL) {
     + '<p class="cap">한 묶음씩 빼 보고, 빼서 더 잘 맞으면 뺐어요.' + (g.some(x => x.solo) ? ' "한 종목뿐"은 그 데이터가 있는 종목이 하나뿐이라 뺐어요. 비슷한 종목을 더 넣으면 다시 써요.' : '') + '</p>';
   if ((CL.flip || []).length) h += '<p class="cap">방향이 시기마다 뒤집혀서 뺌: ' + CL.flip.map(fname).join(', ') + '</p>';
   if (v && b) h += '<p class="cap">맞히는 정도 (0.5 찍기 · 1 완벽): 새 데이터 넣기 전 ' + b.auc.toFixed(2) + ' → 지금 ' + v.auc.toFixed(2) + '</p>';
-  h += '<p class="cap">배운 기록: ' + (coin ? '관심 코인·비트코인' : '관심 주식·나스닥 100') + (CL.nTr ? ' + 학습용 ' + CL.nTr + '종목' : '') + ' ' + (CL.n || 0).toLocaleString() + '일 · ' + esc(CL.at || '') + (CL.prov ? ' (지난 기준으로 먼저 보여 주는 중)' : '') + ' · 하루 한 번 다시 배워요</p>';
+  h += CL.remote ? '<p class="cap">배운 기록: ' + (coin ? '코인' : '미국 주식') + ' ' + CL.remote.nSym + '종목 · ' + esc(CL.remote.from.slice(0, 4)) + '-' + esc(CL.remote.to.slice(0, 4)) + '년 · ' + esc(CL.at) + ' 서버에서 매일 배워요</p>' : '<p class="cap">배운 기록: ' + (coin ? '관심 코인·비트코인' : '관심 주식·나스닥 100') + (CL.nTr ? ' + 학습용 ' + CL.nTr + '종목' : '') + ' ' + (CL.n || 0).toLocaleString() + '일 · ' + esc(CL.at || '') + (CL.prov ? ' (지난 기준으로 먼저 보여 주는 중)' : '') + ' · 하루 한 번 다시 배워요</p>';
   const st = [], mark = (t, ok) => st.push((ok ? '✓ ' : '✕ ') + t);
   mark(coin ? '비트코인 기준' : '나스닥 100', coin ? !!(MK.binance || MK.upbit) : !!MK.us);
   if (!coin) mark(MK.vix ? 'VIX' : MK.etf_VIXY ? '공포 지수 (VIXY)' : '공포 지수 (나스닥 흔들림)', true);
