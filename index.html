@@ -150,7 +150,7 @@ details.more[open]>summary{border-bottom:1px solid var(--line)}
 .big{margin-left:auto;text-align:right}.big .num{font-size:52px;font-weight:700;line-height:1}
 .say{margin:0 16px 16px;padding:12px 14px;border-radius:10px;background:var(--bg);font-size:15px}
 .say.buy{background:var(--upbg)}.say.sell{background:var(--dnbg)}.say.hold{background:var(--holdbg)}
-.fig{position:relative;height:clamp(240px,38vw,380px)}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.fig{position:relative;height:clamp(240px,38vw,380px)}.strip{position:relative;height:30px}.strip canvas{position:absolute;inset:0;width:100%;height:100%}.scl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub)}.scl i{display:inline-block;width:72px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--dn),var(--line),var(--up))}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
 .fig.sm{height:220px}
 .seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{min-height:38px;padding:0 12px;border:0;background:none;cursor:pointer;font-size:13px;white-space:nowrap}
@@ -656,7 +656,7 @@ var Model = (function () {
       con.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
       var fc = new Array(D).fill(0); L.forEach(function (r) { r.x.forEach(function (v, j) { if (v != null && isFinite(v)) fc[j]++; }); });
       var has = GROUPS.filter(function (G) { return FE.some(function (f, j) { return f.g === G.k && fc[j] >= 60; }); }).map(function (G) { return G.k; });
-      var hist = s.rows.slice(-1300).map(function (r) { return [r.d, r.s]; });
+      var hist = s.rows.map(function (r) { return [r.d, r.s]; });
       per[s.id] = { score: last.s, d: last.d, p: p, base: base, rawBase: rawBase, allRate: allRate, effAll: eff(L.length), b5: b5, lift: lift, cal: cb || null, con: con, nLab: L.length, H: H, has: has, hist: hist };
     });
     return { ok: true, val: val, before: before, groups: groups, cal: cal, flip: flip, solo: solo, per: per, used: m.used, n: nAll, saved: { m: m, val: val, before: before, groups: groups, q: q, allRate: allRate, n: nAll, cal: cal, flip: flip, solo: solo } };
@@ -1398,12 +1398,15 @@ function renderDetail() {
   if (inf && LEV.test(inf.name)) h += '<p class="dir down"><b>레버리지·인버스 상품이에요.</b> 하루 움직임의 몇 배를 따라가는 상품이라 오래 들고 있을수록 손해가 쌓이기 쉬워요. 긴 기간 점수는 특히 조심해서 보세요.</p>';
   h += scoreTop(it, a);
   if (r.error) { el.innerHTML = h + '<div class="sec">' + esc(r.error) + '</div>'; bindHold(it); if ($('bDelTop')) $('bDelTop').onclick = () => delItem(it.id); return; }
-  h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>흐름선</span>' + (r.pos ? '<span class="lg"><i style="background:var(--dn)"></i>파는 선</span>' : '') + '<span class="lg" style="color:var(--up)">▲ 규칙 매수</span><span class="lg" style="color:var(--dn)">▼ 규칙 매도</span></span>'
+  h += '<div class="sec"><p class="lbl"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>흐름선</span></span>'
     + '<span class="seg" id="rng">' + [[126, '6개월'], [252, '1년'], [756, '3년'], [0, '전체']].map(([v, t]) => '<button data-v="' + v + '" class="' + (S.range === v ? 'on' : '') + '">' + t + '</button>').join('') + '</span></p>'
     + '<div class="fig"><canvas id="cvP" aria-label="가격 차트"></canvas></div>'
+    + (MODEL && MODEL.ok && MODEL.per[it.id] ? '<p class="lbl" style="margin:10px 0 4px"><b>그날의 점수</b><span class="scl">낮음 <i></i> 높음 · 지금 ' + MODEL.per[it.id].score + '</span></p><div class="strip"><canvas id="cvS" aria-label="날짜별 점수"></canvas></div>'
+      + '<p class="small" style="margin:6px 0 0">띠 색이 그날의 점수예요. 빨갈수록 높고 파랄수록 낮아요. 점수가 높던 때 실제로 가격이 올랐는지 눈으로 확인해 보세요. 지난 점수도 오늘 기준으로 다시 매긴 거라, 그때 실제로 보였을 점수와는 조금 다를 수 있어요.</p>' : '')
     + '</div>'
     + '<details class="more" id="more"' + (S.moreOpen ? ' open' : '') + '><summary>참고: 정해진 규칙대로 사고팔았다면</summary>'
-    + '<div class="sec"><p style="margin:0">과거 ' + r.yrs.toFixed(1) + '년 동안 ' + NM(a.sk) + ' 규칙대로 했다면 <b class="' + cls(r.ret) + '">' + pct(r.ret, 0) + '</b><br><span class="small">그냥 들고 있었으면 ' + pct(r.bh, 0) + ' · 가장 많이 빠졌을 때 ' + pct(r.mdd, 0) + ' (그냥 들고 있었으면 ' + pct(r.bhMdd, 0) + '). 차트의 ▲▼가 이 규칙으로 사고판 날이에요. 이 규칙은 위의 점수와 따로 움직여요.</span></p></div>'
+    + '<div class="sec"><p style="margin:0">과거 ' + r.yrs.toFixed(1) + '년 동안 ' + NM(a.sk) + ' 규칙대로 했다면 <b class="' + cls(r.ret) + '">' + pct(r.ret, 0) + '</b><br><span class="small">그냥 들고 있었으면 ' + pct(r.bh, 0) + ' · 가장 많이 빠졌을 때 ' + pct(r.mdd, 0) + ' (그냥 들고 있었으면 ' + pct(r.bhMdd, 0) + '). 아래 차트의 ▲▼가 이 규칙으로 사고판 날이에요. 이 규칙은 위의 점수와 따로 움직여요.</span></p>'
+    + '<p class="lbl" style="margin-top:10px"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--dn)"></i>파는 선</span><span class="lg" style="color:var(--up)">▲ 규칙 매수</span><span class="lg" style="color:var(--dn)">▼ 규칙 매도</span></span><span>위 차트와 같은 기간</span></p><div class="fig sm"><canvas id="cvR" aria-label="규칙 매매 차트"></canvas></div></div>'
     + sayBox(it, a);
   if (sc) {
     const li = x => '<li><span class="ic ' + (x.ok ? 'up' : '') + '"' + (x.ok ? '' : ' style="color:var(--mut)"') + '>' + (x.ok ? '✓' : '·') + '</span><span>' + x.t + '</span><span class="v">' + esc(x.v) + ' · ' + x.p + '</span></li>';
@@ -1526,12 +1529,31 @@ function chart(cv, series, marks) {
     g.fill();
   });
 }
+/* 점수 띠: 가격 차트와 같은 가로 위치에 날짜별 점수 색 */
+function rgbOf(c) { c = String(c).trim(); if (c[0] === '#') { if (c.length === 4) c = '#' + c[1] + c[1] + c[2] + c[2] + c[3] + c[3]; return [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)); } const m = c.match(/\d+/g); return m ? m.slice(0, 3).map(Number) : [128, 128, 128]; }
+function scoreColor(v, C) { C = C || { line: rgbOf(col('--line')), up: rgbOf(col('--up')), dn: rgbOf(col('--dn')) }; const t = Math.max(-1, Math.min(1, (v - 50) / 40)), a = C.line, b = t >= 0 ? C.up : C.dn, k = Math.abs(t); return 'rgb(' + a.map((x, i) => Math.round(x + (b[i] - x) * k)).join(',') + ')'; }
+function strip(cv, sc) {
+  if (!cv) return;
+  const rc = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = rc.width, H = rc.height; if (!W || !H) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const P = { l: 6, r: W < 520 ? 46 : 60 }, N = sc.length, X = i => P.l + (W - P.l - P.r) * (N < 2 ? 0 : i / (N - 1)), bw = (W - P.l - P.r) / Math.max(1, N - 1);
+  const C = { line: rgbOf(col('--line')), up: rgbOf(col('--up')), dn: rgbOf(col('--dn')) };
+  sc.forEach((v, i) => { if (v == null) return; g.fillStyle = scoreColor(v, C); g.fillRect(X(i) - bw / 2, 0, bw + 0.6, H); });
+  if (sc[N - 1] != null) { g.strokeStyle = col('--ink'); g.lineWidth = 1.5; g.strokeRect(X(N - 1) - 2, 0.75, 4, H - 1.5); }
+  g.fillStyle = col('--sub'); g.font = '12px "Inter Tight", "Noto Sans KR", sans-serif'; g.fillText('점수', W - P.r + 6, H / 2 + 4);
+}
 function drawAll() {
   const a = R[S.sel]; if (!a || !a.r || a.r.error) return;
   const r = a.r, b = a.bars, n = b.length, from = S.range ? Math.max(r.start, n - S.range) : r.start;
-  const ser = [{ y: b.slice(from).map(x => x.c), color: col('--ink'), w: 1.6 }, { y: r.I.smaL.slice(from), color: col('--mut'), w: 1.4, dash: [5, 4] }, { y: r.stops.slice(from), color: col('--dn'), w: 1.2, dash: [2, 3] }];
-  ser.dates = b.slice(from).map(x => x.d);
-  chart($('cvP'), ser, r.marks.filter(m => m.i >= from).map(m => ({ i: m.i - from, t: m.t })));
+  const ds = b.slice(from).map(x => x.d), ser = [{ y: b.slice(from).map(x => x.c), color: col('--ink'), w: 1.6 }, { y: r.I.smaL.slice(from), color: col('--mut'), w: 1.4, dash: [5, 4] }];
+  ser.dates = ds;
+  chart($('cvP'), ser);
+  const m = MODEL && MODEL.ok && MODEL.per[S.sel];
+  if (m && m.hist) { const hm = new Map(m.hist); strip($('cvS'), ds.map(d => hm.has(d) ? hm.get(d) : null)); }
+  const rs = [{ y: b.slice(from).map(x => x.c), color: col('--ink'), w: 1.6 }, { y: r.stops.slice(from), color: col('--dn'), w: 1.2, dash: [2, 3] }];
+  rs.dates = ds;
+  chart($('cvR'), rs, r.marks.filter(m => m.i >= from).map(m => ({ i: m.i - from, t: m.t })));
   const e = [{ y: r.eq, color: col('--up'), w: 1.8 }, { y: r.bhc.map(v => v / r.bhc[0]), color: col('--mut'), w: 1.4 }];
   e.dates = b.slice(r.start).map(x => x.d);
   chart($('cvE'), e);
