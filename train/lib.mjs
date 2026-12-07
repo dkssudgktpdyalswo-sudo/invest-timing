@@ -128,5 +128,16 @@ export async function loadAll() {
     Object.keys(cx).forEach(k2 => { if (k2 !== 'earn' && cx[k2]) cx[k2] = cx[k2].slice(off); });
     return { id: it.id, b, ctx: cx, lite: true };
   }).filter(Boolean);
-  return { uni, usRaw, coinRaw, mkItems, failed, MK, EXT };
+  /* 그 날짜에 실제로 S&P 500에 있던 종목 기록 (생존 편향 줄이기) */
+  let PIT = null;
+  try {
+    const ls = await getJSON('https://api.github.com/repos/fja05680/sp500/contents');
+    const f = ls.find(x => /Historical Components/i.test(x.name) && /\.csv$/i.test(x.name));
+    const t = await getText(f.download_url);
+    PIT = t.trim().split('\n').slice(1).map(l => { const i = l.indexOf(','); return [l.slice(0, i), new Set(l.slice(i + 1).replace(/"/g, '').split(',').map(x => x.trim()))]; }).sort((x, y) => x[0] < y[0] ? -1 : 1);
+    log('구성 종목 기록', PIT.length, PIT[0][0], '-', PIT[PIT.length - 1][0]);
+  } catch (e) { log('구성 종목 기록 실패', e.message); }
+  const pd = PIT ? PIT.map(x => x[0]) : [];
+  const inIdx = (sym, d) => { if (!PIT) return true; if (d > pd[pd.length - 1]) return true; let lo = 0, hi = pd.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (pd[m] <= d) { r = m; lo = m + 1; } else hi = m - 1; } return r >= 0 && PIT[r][1].has(sym); };
+  return { uni, usRaw, coinRaw, mkItems, failed, MK, EXT, inIdx, pit: !!PIT };
 }
