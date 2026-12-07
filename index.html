@@ -1305,6 +1305,9 @@ async function buildModel(final) {
       const last = items.reduce((m, x) => x.b[x.b.length - 1].d > m ? x.b[x.b.length - 1].d : m, '');
       const rm = await remoteModel(c, S.hz.w, final);
       if (rm && rm.kind === 'rel') {
+        /* 시험에서 상위 점수 종목이 평균 1%p도 더 못 벌었으면 '맞히는 힘 없음' */
+        const fx = (rm.cal.folds || []).filter(f => f.ta != null), gap = fx.length ? fx.reduce((x, f) => x + f.ta - f.fa, 0) / fx.length : 0;
+        if (gap < 0.01) rm.weak = true;
         const res = Model.relBuild(items, rm);
         if (res.ok) { Object.assign(out.per, res.per); out.cls[c] = { rel: true, weak: !!rm.weak, cal: rm.cal, ic: rm.cal.ic, posFolds: rm.posFolds, groups: [], flip: [], solo: [], at: rm.at.slice(5, 16).replace('T', ' '), prov: false, remote: { nSym: rm.nSym, from: rm.from, to: rm.to, lam: rm.lam } }; out.ok = true; continue; }
       }
