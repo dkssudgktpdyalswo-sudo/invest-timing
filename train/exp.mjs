@@ -28,35 +28,29 @@ try {
 } catch (e) { log('구성 종목 기록 실패', e.message); }
 const pitDates = PIT ? PIT.map(x => x[0]) : [];
 const inIdx = (sym, d) => { if (!PIT) return true; let lo = 0, hi = pitDates.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (pitDates[m] <= d) { r = m; lo = m + 1; } else hi = m - 1; } return r >= 0 && PIT[r][1].has(sym); };
-for (const W of [13, 26, 52]) {
+/* 위험 예측: H일 안에 지금 가격보다 X% 넘게 빠지는 날이 오는지 (큰 하락) */
+for (const [W, X] of [[4, 0.15], [13, 0.2], [26, 0.25]]) {
   const H = W * 5, rows = [];
   for (const it of items) {
-    const sym = it.id.slice(3);
+    const sym = it.id.slice(3), c = it.b.map(x => x.c), lo = it.b.map(x => x.l);
     for (const r of Model.feats(it.b, H, it.ctx)) {
-      if (r.y == null) continue; const qi = qIdx.get(r.d); if (qi == null || qi % 5 !== 0 || qi + H >= Qc.length) continue;
-      const qf = Qc[qi + H] / Qc[qi] - 1;
-      rows.push({ d: r.d, pit: inIdx(sym, r.d), x: r.x.map(v => v == null || !isFinite(v) ? 0 : v), y: r.y, yr: r.f > qf ? 1 : 0, f: r.f, ex: r.f - qf });
+      if (r.i + H >= c.length) continue; const qi = qIdx.get(r.d); if (qi == null || qi % 5 !== 0) continue;
+      if (!inIdx(sym, r.d)) continue;
+      let mn = Infinity; for (let k = r.i + 1; k <= r.i + H; k++) if (lo[k] < mn) mn = lo[k];
+      rows.push({ d: r.d, x: r.x.map(v => v == null || !isFinite(v) ? 0 : v), y: mn / c[r.i] - 1 <= -X ? 1 : 0, f: r.f });
     }
   }
-  for (const [tag, RR] of [['전체', rows], ['그때 S&P500만', rows.filter(r => r.pit)]]) {
-    const byD = new Map(); RR.forEach(r => { (byD.get(r.d) || byD.set(r.d, []).get(r.d)).push(r); });
-    for (const [, L] of byD) { RK.forEach((j, q) => { const s = L.map((r, k) => [r.x[j], k]).sort((a, b) => a[0] - b[0]); s.forEach(([, k], i) => { (L[k].rk || (L[k].rk = []))[q] = L.length > 1 ? i / (L.length - 1) : 0.5; }); }); }
-    const V = { D_rank_only: [r => r.rk, 'yr'], M_mom_only: [r => [r.rk[0], r.rk[1]], 'yr'], H_hi52_only: [r => [r.rk[2]], 'yr'] };
-    log('=== ' + W + '주 · ' + tag + ' rows ' + RR.length);
-    for (const [name, [fx, yk]] of Object.entries(V)) {
-      const res = [];
-      for (const [a, b] of FOLDS) {
-        const cut = new Date(Date.parse(a) - H * 1.5 * 864e5).toISOString().slice(0, 10);
-        const tr = RR.filter(r => r.d < cut && r.rk), te = RR.filter(r => r.d >= a && r.d <= b && r.rk);
-        if (tr.length < 5000 || te.length < 2000) continue;
-        const f = fitLR(tr.map(fx), tr.map(r => r[yk]), 0.01), sc = te.map(r => f(fx(r)));
-        const g = new Map(); te.forEach((r, k) => { (g.get(r.d) || g.set(r.d, []).get(r.d)).push([sc[k], r.ex]); });
-        let ics = [], topEx = 0, topN = 0, allEx = 0, allN = 0;
-        for (const [, L] of g) { if (L.length < 30) continue; ics.push(spear(L.map(x => x[0]), L.map(x => x[1]))); const s = L.slice().sort((p, q) => q[0] - p[0]), n = Math.floor(L.length * 0.2); s.slice(0, n).forEach(x => { topEx += x[1]; topN++; }); L.forEach(x => { allEx += x[1]; allN++; }); }
-        res.push(a.slice(0, 4) + ' IC ' + (ics.reduce((s, x) => s + x, 0) / ics.length).toFixed(3) + ' 상위-전체 ' + ((topEx / topN - allEx / allN) * 100).toFixed(1) + '%p');
-      }
-      log(name.padEnd(12), res.join(' | '));
-    }
+  const base = rows.reduce((s, r) => s + r.y, 0) / rows.length;
+  log('=== 위험 ' + W + '주 안에 -' + X * 100 + '% · 평소 ' + (base * 100).toFixed(1) + '% · rows ' + rows.length);
+  const res = [];
+  for (const [a, b] of FOLDS) {
+    const cut = new Date(Date.parse(a) - H * 1.5 * 864e5).toISOString().slice(0, 10), tr = rows.filter(r => r.d < cut), te = rows.filter(r => r.d >= a && r.d <= b);
+    if (tr.length < 5000 || te.length < 2000) continue;
+    const f = fitLR(tr.map(r => r.x), tr.map(r => r.y), 0.01), sc = te.map(r => f(r.x)), A = auc(te.map((r, k) => [sc[k], r.y]));
+    const o = te.map((r, k) => [sc[k], r]).sort((p, q) => q[0] - p[0]), n = Math.floor(o.length * 0.2);
+    const hi = o.slice(0, n), lo2 = o.slice(-n), rate = L => L.reduce((s, x) => s + x[1].y, 0) / L.length, ret = L => L.reduce((s, x) => s + x[1].f, 0) / L.length;
+    res.push(a.slice(0, 4) + ' AUC ' + A.toFixed(3) + ' 위험상위20% ' + (rate(hi) * 100).toFixed(1) + '% vs 하위20% ' + (rate(lo2) * 100).toFixed(1) + '% (평균수익 ' + (ret(hi) * 100).toFixed(1) + ' vs ' + (ret(lo2) * 100).toFixed(1) + ')');
   }
+  log(res.join(' | '));
 }
 log('실험 끝');
