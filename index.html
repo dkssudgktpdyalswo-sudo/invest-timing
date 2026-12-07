@@ -1309,8 +1309,8 @@ async function buildModel(final) {
         if (res.ok) { Object.assign(out.per, res.per); out.cls[c] = { rel: true, weak: !!rm.weak, cal: rm.cal, ic: rm.cal.ic, posFolds: rm.posFolds, groups: [], flip: [], solo: [], at: rm.at.slice(5, 16).replace('T', ' '), prov: false, remote: { nSym: rm.nSym, from: rm.from, to: rm.to, lam: rm.lam } }; out.ok = true; continue; }
       }
       if (rm && !rm.kind) {
-        const res = Model.build(items, null, rm.saved);
-        if (res.ok) { Object.assign(out.per, res.per); out.cls[c] = { val: res.val, before: res.before, groups: res.groups, cal: res.cal, flip: res.flip || [], solo: res.solo || [], n: res.n, nTr: 0, at: rm.at.slice(5, 16).replace('T', ' '), prov: false, used: res.used, remote: { nSym: rm.nSym, from: rm.from, to: rm.to, lam: rm.lam } }; out.ok = true; continue; }
+        const res = Model.build(items, null, rm.saved), fa = ((rm.saved.cal && rm.saved.cal.folds) || []).map(f => f.auc), weak = !fa.length || fa.reduce((x, y) => x + y, 0) / fa.length < 0.53 || Math.min(...fa) < 0.48;
+        if (res.ok) { Object.values(res.per).forEach(p => p.weak = weak); Object.assign(out.per, res.per); out.cls[c] = { val: res.val, before: res.before, groups: res.groups, cal: res.cal, flip: res.flip || [], solo: res.solo || [], n: res.n, nTr: 0, at: rm.at.slice(5, 16).replace('T', ' '), prov: false, used: res.used, remote: { nSym: rm.nSym, from: rm.from, to: rm.to, lam: rm.lam } }; out.ok = true; continue; }
       }
       const trB = TRAIN_IT.filter(f).map(it => { const d = TRM[it.id]; if (!d) return null; const b = trimGap(done(d), c === 'coin').bars; return b.length >= 250 ? [it, b] : null; }).filter(Boolean);
       const key = c + '|' + S.hz.w + '|' + last + '|' + srcSig(c) + '|t' + trB.length + '|v3', sk = 'mdl3_' + c + '_' + S.hz.w, sv = LS.get(sk, null);
@@ -1535,7 +1535,7 @@ function sumTab(it, a) {
   if (!m) return '<div class="dir"><p>' + (a.bars && a.bars.length < 250 ? '가격 기록이 ' + a.bars.length + '일치뿐이에요. 250일이 넘으면 점수를 계산해요.' : esc(MODEL && MODEL.why ? MODEL.why : '점수를 계산하고 있어요.')) + '</p></div>' + holdBox(it, a, null) + bizMini(it);
   const CL = MODEL.cls[isCoin(it) ? 'coin' : 'stock'] || {}, dr = direction(it, a, m), cb = m.cal, lo = m.b5 * 20, dl = Math.round(m.p * 100) - Math.round(m.base * 100);
   let h = '<div class="kp">' + metric('점수', m.score, m.score >= 50 ? '상위 ' + Math.max(1, 100 - m.score) + '%' : '하위 ' + Math.max(1, m.score) + '%', scCls(m.score)) + metric(hz + (m.rel ? ' 뒤 시장보다 더 오를 확률' : ' 뒤 오를 확률'), pP(m.p), '평소 ' + pP(m.base)) + '</div>';
-  if (m.weak) h += '<p class="warn" style="margin:0"><b>' + hz + '은 시험에서 맞히는 힘이 거의 없었어요.</b> 6달이나 1년으로 보시는 걸 추천해요.</p>';
+  if (m.weak) h += '<p class="warn" style="margin:0">' + (m.rel ? '<b>' + hz + '은 시험에서 맞히는 힘이 거의 없었어요.</b> 6달이나 1년으로 보시는 걸 추천해요.' : '<b>이 기간은 시험할 때마다 결과가 들쭉날쭉했어요.</b> 점수는 참고만 하세요.') + '</p>';
   h += '<div class="dir ' + dr.d + '"><b>' + dr.lab + '</b><p>' + dr.why.join(' ') + '</p></div>';
   const yrs = (a.bars ? a.bars.length : 0) / (isCoin(it) ? 365 : 252);
   if (yrs < 2.5) h += '<p class="warn" style="margin:0">기록이 약 ' + (Math.round(yrs * 10) / 10) + '년뿐이에요. 점수는 참고만 하세요.</p>';
