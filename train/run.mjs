@@ -4,6 +4,7 @@ import { Model, WEEKS, log, T0, OUT, ONLY, COINS, loadAll } from './lib.mjs';
 
 import { Ctx } from './lib.mjs';
 import { riskTable, trainRisk, backtest } from './risk.mjs';
+import { fetchBiz } from './biz.mjs';
 /* 시장 대비 점수: 같은 날 종목들 사이 순위 → H일 뒤 나스닥(QQQ)보다 더 올랐는지 */
 function spear(a, b) { const r = v => { const o = v.map((x, i) => [x, i]).sort((p, q) => p[0] - q[0]), out = new Array(v.length); o.forEach((x, k) => out[x[1]] = k); return out; }; const ra = r(a), rb = r(b), n = a.length, m = (n - 1) / 2; let s = 0, sa = 0, sb = 0; for (let i = 0; i < n; i++) { s += (ra[i] - m) * (rb[i] - m); sa += (ra[i] - m) ** 2; sb += (rb[i] - m) ** 2; } return sa && sb ? s / Math.sqrt(sa * sb) : 0; }
 function quants(ls) { const s = ls.slice().sort((a, b) => a - b), q = []; for (let k = 0; k <= 100; k++) q.push(+s[Math.round(k / 100 * (s.length - 1))].toPrecision(6)); return q; }
@@ -104,6 +105,7 @@ async function main() {
     index.cls[c].risk = { use: best.W };
     log('위험 기간 선택', c, best.W + '주');
   }
+  try { fs.writeFileSync(path.join(OUT, 'biz.json'), JSON.stringify(await fetchBiz(uni))); index.biz = true; } catch (e) { log('기업 점수 실패', e.message); }
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index));
   log('끝', '실패', failed.length);
 }

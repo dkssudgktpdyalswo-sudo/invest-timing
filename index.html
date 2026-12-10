@@ -892,7 +892,23 @@ function build(it, bars, E) {
   if (coin && EXT.funding) { const fc = EXT.funding.map(x => x.c); out.funding = Core.alignVal(bars, EXT.funding, j => j >= 6 ? fc.slice(j - 6, j + 1).reduce((s, v) => s + v, 0) / 7 * 1000 : null); }
   return out;
 }
-return { build, relLog, ratioTrend, trendOf, trimGap, done };
+/* 기업 점수 (앱과 서버가 같은 계산) */
+function bizScore(f) {
+  if (!f) return null;
+  const parts = [], cl = x => Math.max(0, Math.min(1, x));
+  const e = (f.eps || []).filter(x => x.e != null && x.a != null);
+  if (e.length) { const beats = e.filter(x => x.a >= x.e).length, avg = e.reduce((s, x) => s + (x.sp || 0), 0) / e.length; parts.push({ t: '실적 서프라이즈', v: '최근 ' + e.length + '분기 중 ' + beats + '번 예상보다 잘 나옴 · 평균 ' + (avg >= 0 ? '+' : '') + avg.toFixed(0) + '%', p: 20 * (beats / e.length * 0.6 + cl((avg + 10) / 30) * 0.4) }); }
+  const r = f.rec || [];
+  if (r.length) { const tot = x => (x.strongBuy || 0) + (x.buy || 0) + (x.hold || 0) + (x.sell || 0) + (x.strongSell || 0), br = x => tot(x) ? ((x.strongBuy || 0) + (x.buy || 0)) / tot(x) : 0, now = r[0], old = r[Math.min(3, r.length - 1)], ch = br(now) - br(old); parts.push({ t: '애널리스트 의견', v: tot(now) + '명 중 매수 의견 ' + Math.round(br(now) * 100) + '% (석 달 전보다 ' + (ch >= 0 ? '+' : '') + Math.round(ch * 100) + '%p)', p: 20 * (cl((br(now) - 0.3) / 0.6) * 0.7 + cl((ch + 0.1) / 0.2) * 0.3) }); }
+  const m = f.met || {};
+  if (m.revenueGrowthTTMYoy != null) { const g = m.revenueGrowthTTMYoy; parts.push({ t: '매출 성장', v: '지난 1년 ' + (g >= 0 ? '+' : '') + g.toFixed(0) + '%', p: 20 * cl((g + 5) / 45) }); }
+  if (m.netProfitMarginTTM != null) { const nm = m.netProfitMarginTTM; parts.push({ t: '이익률', v: '순이익률 ' + nm.toFixed(0) + '%', p: 20 * cl((nm + 10) / 40) }); }
+  const pe = m.peTTM != null ? m.peTTM : m.peBasicExclExtraTTM;
+  if (pe != null) parts.push({ t: '가격 부담 (PER)', v: pe <= 0 ? '적자라 PER 없음' : 'PER ' + pe.toFixed(0) + '배', p: pe <= 0 ? 4 : pe < 15 ? 20 : pe < 30 ? 16 : pe < 60 ? 10 : pe < 120 ? 6 : 3 });
+  if (!parts.length) return null;
+  return { score: Math.round(parts.reduce((s, x) => s + x.p, 0) / (parts.length * 20) * 100), parts };
+}
+return { build, relLog, ratioTrend, trendOf, trimGap, done, bizScore };
 })();
 </script>
 
@@ -1515,21 +1531,7 @@ function sayBox(it, a) {
 }
 
 /* 기업 점수 (Finnhub, 과거 검증은 못 한 참고 점수) */
-function bizScore(f) {
-  if (!f) return null;
-  const parts = [], cl = x => Math.max(0, Math.min(1, x));
-  const e = (f.eps || []).filter(x => x.e != null && x.a != null);
-  if (e.length) { const beats = e.filter(x => x.a >= x.e).length, avg = e.reduce((s, x) => s + (x.sp || 0), 0) / e.length; parts.push({ t: '실적 서프라이즈', v: '최근 ' + e.length + '분기 중 ' + beats + '번 예상보다 잘 나옴 · 평균 ' + (avg >= 0 ? '+' : '') + avg.toFixed(0) + '%', p: 20 * (beats / e.length * 0.6 + cl((avg + 10) / 30) * 0.4) }); }
-  const r = f.rec || [];
-  if (r.length) { const tot = x => (x.strongBuy || 0) + (x.buy || 0) + (x.hold || 0) + (x.sell || 0) + (x.strongSell || 0), br = x => tot(x) ? ((x.strongBuy || 0) + (x.buy || 0)) / tot(x) : 0, now = r[0], old = r[Math.min(3, r.length - 1)], ch = br(now) - br(old); parts.push({ t: '애널리스트 의견', v: tot(now) + '명 중 매수 의견 ' + Math.round(br(now) * 100) + '% (석 달 전보다 ' + (ch >= 0 ? '+' : '') + Math.round(ch * 100) + '%p)', p: 20 * (cl((br(now) - 0.3) / 0.6) * 0.7 + cl((ch + 0.1) / 0.2) * 0.3) }); }
-  const m = f.met || {};
-  if (m.revenueGrowthTTMYoy != null) { const g = m.revenueGrowthTTMYoy; parts.push({ t: '매출 성장', v: '지난 1년 ' + (g >= 0 ? '+' : '') + g.toFixed(0) + '%', p: 20 * cl((g + 5) / 45) }); }
-  if (m.netProfitMarginTTM != null) { const nm = m.netProfitMarginTTM; parts.push({ t: '이익률', v: '순이익률 ' + nm.toFixed(0) + '%', p: 20 * cl((nm + 10) / 40) }); }
-  const pe = m.peTTM != null ? m.peTTM : m.peBasicExclExtraTTM;
-  if (pe != null) parts.push({ t: '가격 부담 (PER)', v: pe <= 0 ? '적자라 PER 없음' : 'PER ' + pe.toFixed(0) + '배', p: pe <= 0 ? 4 : pe < 15 ? 20 : pe < 30 ? 16 : pe < 60 ? 10 : pe < 120 ? 6 : 3 });
-  if (!parts.length) return null;
-  return { score: Math.round(parts.reduce((s, x) => s + x.p, 0) / (parts.length * 20) * 100), parts };
-}
+const bizScore = Ctx.bizScore;
 /* 참고: 예전 규칙 엔진 결과 (점수와 따로 움직임) */
 function ruleSection(it, a) {
   const r = a.r; if (!r || r.error) return '';

@@ -21,35 +21,43 @@ export function riskTable(items, cls, MK, inIdx) {
   }
   return { T, ref, qIdx };
 }
-function rowsFor(tab, H, X) {
-  const rows = [];
+function rowsFor(tab, H, X, cls) {
+  const rows = [], M1 = cls === 'stock' ? 21 : 30, M12 = cls === 'stock' ? 252 : 365;
   for (const s of tab.T) for (const [d, o] of s.mp) {
     if (o.i + H >= s.c.length) continue;
     let mn = Infinity; for (let k = o.i + 1; k <= o.i + H; k++) if (s.lo[k] < mn) mn = s.lo[k];
-    rows.push({ d, s: s.sym, x: o.x, y: mn / s.c[o.i] - 1 <= -X ? 1 : 0 });
+    const c0 = s.c[o.i];
+    rows.push({ d, s: s.sym, x: o.x, y: mn / c0 - 1 <= -X ? 1 : 0, f1: o.i + M1 < s.c.length ? s.c[o.i + M1] / c0 - 1 : null, f12: o.i + M12 < s.c.length ? s.c[o.i + M12] / c0 - 1 : null });
   }
   return rows;
+}
+/* 실제로 그 뒤 어떻게 됐나: 오른 비율·중간값·가운데 절반 범위 */
+function outc(L) {
+  const a = L.filter(v => v != null).sort((p, q) => p - q), n = a.length; if (n < 50) return null;
+  const at = k => +a[Math.min(n - 1, Math.floor(k * n))].toFixed(4);
+  return { n, up: +(a.filter(v => v > 0).length / n).toFixed(3), med: at(0.5), lo: at(0.25), hi: at(0.75), mean: +(a.reduce((p, q) => p + q, 0) / n).toFixed(4) };
 }
 const FOLDS_S = [['2014-01-01', '2016-12-31'], ['2017-01-01', '2019-12-31'], ['2020-01-01', '2022-12-31'], ['2023-01-01', '2099-12-31']];
 const FOLDS_C = [['2020-01-01', '2021-12-31'], ['2022-01-01', '2023-12-31'], ['2024-01-01', '2099-12-31']];
 export function trainRisk(tab, cls, W, X, meta) {
-  const dpw = cls === 'stock' ? 5 : 7, H = Math.round(W * dpw), rows = rowsFor(tab, H, X), FOLDS = cls === 'stock' ? FOLDS_S : FOLDS_C;
+  const dpw = cls === 'stock' ? 5 : 7, H = Math.round(W * dpw), rows = rowsFor(tab, H, X, cls), FOLDS = cls === 'stock' ? FOLDS_S : FOLDS_C;
   if (rows.length < 5000) return null;
-  const bins = Array.from({ length: 10 }, () => ({ n: 0, w: 0 })), folds = [], fm = [];
+  const bins = Array.from({ length: 10 }, () => ({ n: 0, w: 0 })), folds = [], fm = [], O = Array.from({ length: 10 }, () => ({ a: [], b: [], y: [] })), OA = { a: [], b: [], y: [] };
   for (const [a, b] of FOLDS) {
     const cut = new Date(Date.parse(a) - H * 1.6 * 864e5).toISOString().slice(0, 10), tr = rows.filter(r => r.d < cut), te = rows.filter(r => r.d >= a && r.d <= b);
     if (tr.length < 3000 || te.length < 800) continue;
     const m = Model.fitX(tr.map(r => r.x), tr.map(r => r.y), 0.01), q = quants(tr.map(r => Model.relLogit(m, r.x))), pr = [];
     let tn = 0, tw = 0, bn = 0, bw = 0;
-    const sc = te.map(r => { const l = Model.relLogit(m, r.x), s = Model.pctlQ(q, l); const g = bins[Math.min(9, Math.floor(s / 10))]; g.n++; g.w += r.y; pr.push([l, r.y]); return s; });
+    const sc = te.map(r => { const l = Model.relLogit(m, r.x), s = Model.pctlQ(q, l); const bi = Math.min(9, Math.floor(s / 10)), g = bins[bi]; g.n++; g.w += r.y; O[bi].a.push(r.f1); O[bi].b.push(r.f12); O[bi].y.push(r.y); OA.a.push(r.f1); OA.b.push(r.f12); OA.y.push(r.y); pr.push([l, r.y]); return s; });
     te.forEach((r, k) => { if (sc[k] >= 80) { tn++; tw += r.y; } if (sc[k] < 20) { bn++; bw += r.y; } });
     folds.push({ from: te[0].d, to: te.reduce((m2, r) => r.d > m2 ? r.d : m2, ''), auc: +Model.auc(pr).toFixed(3), all: +(te.reduce((s2, r) => s2 + r.y, 0) / te.length).toFixed(4), top: tn ? +(tw / tn).toFixed(4) : null, bot: bn ? +(bw / bn).toFixed(4) : null });
     fm.push({ a, b, m, base: tr.reduce((s2, r) => s2 + r.y, 0) / tr.length });
   }
   const r = iso(bins), all = rows.reduce((s2, x) => s2 + x.y, 0) / rows.length;
   const rm = Model.fitX(rows.map(x => x.x), rows.map(x => x.y), 0.01), q = quants(rows.map(x => Model.relLogit(rm, x.x)));
-  const out = { v: 5, kind: 'risk', fe: meta.fe, at: meta.at, cls, w: W, H, X, nSym: tab.T.length, rm, q, cal: { bins: bins.map((g, k) => ({ n: g.n, r: r[k] })), all, folds } };
+  const out = { v: 5, kind: 'risk', fe: meta.fe, at: meta.at, cls, w: W, H, X, nSym: tab.T.length, rm, q, cal: { bins: bins.map((g, k) => ({ n: g.n, r: r[k] })), all, folds }, out: { bins: O.map(o => ({ m1: outc(o.a), m12: outc(o.b) })), all: { m1: outc(OA.a), m12: outc(OA.b) } } };
   log('위험', cls, W + '주 -' + Math.round(X * 100) + '%', '평소', (all * 100).toFixed(1) + '%', 'AUC', folds.map(f => f.auc).join('/'), '상위/하위20%', folds.map(f => ((f.top || 0) * 100).toFixed(0) + '/' + ((f.bot || 0) * 100).toFixed(0)).join(' '));
+  log('그 뒤 결과', cls, W + '주', out.out.bins.map((o, k) => k + ':' + (o.m1 ? Math.round(o.m1.up * 100) : '-') + '/' + (o.m12 ? Math.round(o.m12.up * 100) + '%,' + Math.round(o.m12.med * 100) : '-')).join(' '), '전체', JSON.stringify(out.out.all));
   return { out, fm, H };
 }
 

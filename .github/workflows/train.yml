@@ -9,7 +9,7 @@ on:
         required: false
   push:
     branches: [main]
-    paths: ['train/run.mjs', 'train/lib.mjs', 'train/risk.mjs']
+    paths: ['train/run.mjs', 'train/lib.mjs', 'train/risk.mjs', 'train/biz.mjs']
 permissions:
   contents: write
 concurrency:
