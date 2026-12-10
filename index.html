@@ -182,7 +182,7 @@ button.card.acct{display:block;width:100%;text-align:left;border:1px solid var(-
 .okb{background:var(--card);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px;color:#2fa866;font-weight:500}.view .okb{background:var(--bg)}
 .tb.lk{color:var(--ink);padding:0}.kv .chip{margin-left:2px}
 #iRz{min-height:44px}
-.why3{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:14px}.why3 li b{display:inline-block;min-width:64px;font-weight:600;margin-right:4px}
+.why3{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:14px}.why3 li{display:grid;grid-template-columns:76px 1fr;gap:4px}.why3 li b{font-weight:600}
 .ct{margin:0 0 10px;font-size:14px;line-height:1.55}
 .kv2{padding:6px 0;border-top:1px solid var(--line)}.kv2:first-of-type{border-top:0}.kv2 span{display:block;font-size:12px;color:var(--sub)}.kv2 b{font-weight:400;font-size:14px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:0}.d-lo{background:#2fa866}.d-mid{background:#e2a336}.d-hi{background:var(--up)}
@@ -192,6 +192,7 @@ button.card.acct{display:block;width:100%;text-align:left;border:1px solid var(-
 .act{border-radius:14px;padding:14px 16px;background:var(--bg)}.act .l1{font-size:13px;color:var(--sub)}.act .l2{display:block;font-size:24px;font-weight:800;margin:2px 0;line-height:1.3}.act .l3{margin:0;font-size:14px}
 .act.a-down{background:var(--dnbg)}.act.a-down .l2{color:var(--dn)}.act.a-up{background:var(--upbg)}.act.a-up .l2{color:var(--up)}
 .wbar{position:relative;height:12px;background:var(--line);border-radius:6px;margin:12px 0 4px}.wbar i{position:absolute;left:0;top:0;height:12px;border-radius:6px;background:var(--sub)}.a-down .wbar i{background:var(--dn)}.a-up .wbar i{background:var(--up)}.wbar b{position:absolute;top:-4px;width:3px;height:20px;margin-left:-1px;background:var(--ink);border-radius:2px}
+.wbox{margin:12px 0 2px;display:grid;gap:6px}.wr{display:grid;grid-template-columns:36px 1fr 40px;align-items:center;gap:8px;font-size:13px;color:var(--sub)}.wr i{display:block;height:10px;background:var(--line);border-radius:5px;overflow:hidden}.wr i b{display:block;height:10px;border-radius:5px;background:var(--sub)}.wr i b.c1{background:var(--ink)}.wr em{font-style:normal;text-align:right;color:var(--ink)}
 .wlg{display:flex;justify-content:space-between;font-size:12px;color:var(--sub)}
 .ok{color:#2fa866}.view .m{background:var(--card)}.view .kp .m b{font-size:24px}.view .kp{margin:0}
 @media(max-width:860px){
@@ -1648,12 +1649,12 @@ function sumTab(it, a) {
   const RM = MODEL.riskM[z.c], X = Math.round(RM.X * 100), bs = btSum(z.c), times = z.p / z.base;
   const head = z.tgt == null ? '갖고 있는 종목을 넣어 주세요' : z.act === 'new' ? '담는다면 최대 ' + Math.round(z.tgt * 100) + '%' : ACT[z.act] + (z.act !== 'keep' ? ' · 약 ' + moneyOf(z.amt, z.ccy) : '');
   const L = [];
-  L.push('<b>위험</b> 한 달 안에 ' + X + '% 넘게 빠질 확률 ' + pP(z.p) + ' · ' + (times >= 1.5 ? '평소의 ' + times.toFixed(1) + '배' : times <= 0.75 ? '평소보다 낮음' : '평소 수준'));
+  L.push('<b>위험</b> 한 달 안에 ' + X + '% 넘게 빠질 확률 ' + pP(z.p) + ' (보통 종목은 ' + pP(z.base) + (times >= 1.5 ? ' · ' + times.toFixed(1) + '배' : times <= 0.75 ? ' · 더 낮음' : ' · 비슷') + ')');
   if (z.tgt != null) L.push('<b>비중</b> ' + (z.held ? '지금 ' + Math.round(z.cur * 100) + '% → 적정 ' + Math.round(z.tgt * 100) + '%' : '안 갖고 있음 · 담는다면 ' + Math.round(z.tgt * 100) + '%까지') + (g && g.e < 0.99 ? ' (지금은 현금을 늘리는 때)' : ''));
   if (z.rank != null) L.push('<b>1년 순위</b> ' + (z.rank >= 50 ? '상위 ' + Math.max(1, 100 - z.rank) : '하위 ' + Math.max(1, z.rank)) + '% · 참고만');
   if (bs) L.push('<b>믿을 만한가</b> 이 방식대로 했으면 크게 빠질 때 손실이 ' + pct(bs.ew.mdd, 0) + ' → ' + pct(bs.rk.mdd, 0) + '로 줄었어요 (대신 수익은 조금 덜)');
-  let h = '<div class="act a-' + z.act + '"><span class="l1">결론</span><b class="l2">' + head + '</b><ul class="why3">' + L.map(x => '<li>' + x + '</li>').join('') + '</ul>' + '<p class="cap" style="margin:8px 0 0">오를지 내릴지는 못 맞혀요. 크게 빠질 때 덜 다치게 얼마나 담을지만 알려줘요.</p>'
-    + (z.held && z.tgt != null ? (() => { const mx = Math.max(z.cur, z.tgt, 0.01) * 1.6; return '<div class="wbar"><i style="width:' + (z.cur / mx * 100).toFixed(1) + '%"></i><b style="left:' + (z.tgt / mx * 100).toFixed(1) + '%"></b></div><div class="wlg"><span>지금 ' + Math.round(z.cur * 100) + '%</span><span>적정 ' + Math.round(z.tgt * 100) + '% (흰 선)</span></div>'; })() : '') + '</div>';
+  let h = '<div class="act a-' + z.act + '"><span class="l1">결론</span><b class="l2">' + head + '</b><ul class="why3">' + L.map(x => '<li>' + x.replace('</b> ', '</b><span>') + '</span></li>').join('') + '</ul>' + '<p class="cap" style="margin:8px 0 0">오를지 내릴지는 못 맞혀요. 크게 빠질 때 덜 다치게 얼마나 담을지만 알려줘요.</p>'
+    + (z.held && z.tgt != null ? (() => { const mx = Math.max(z.cur, z.tgt, 0.01) * 1.15, bar = (t, v, c) => '<div class="wr"><span>' + t + '</span><i><b class="' + c + '" style="width:' + Math.max(1, v / mx * 100).toFixed(1) + '%"></b></i><em>' + Math.round(v * 100) + '%</em></div>'; return '<div class="wbox">' + bar('지금', z.cur, 'c0') + bar('적정', z.tgt, 'c1') + '</div>'; })() : '') + '</div>';
   const yrs = (a.bars ? a.bars.length : 0) / (isCoin(it) ? 365 : 252);
   if (yrs < 1.5) h += '<p class="warn" style="margin:0">기록이 약 ' + (Math.round(yrs * 10) / 10) + '년뿐이라 위험 계산이 덜 정확해요.</p>';
   return h + holdBox(it, a, null) + bizMini(it);
