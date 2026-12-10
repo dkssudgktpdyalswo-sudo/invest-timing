@@ -185,7 +185,7 @@ button.card.acct{display:block;width:100%;text-align:left;border:1px solid var(-
 table.bt tr.me td{font-weight:700;color:var(--ink)}
 .oc .l1{display:block;margin-bottom:6px}.ocr{display:grid;grid-template-columns:64px 74px 1fr;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.ocr:first-of-type{border-top:0}.ocr .t{font-size:14px;color:var(--sub)}.ocr b{font-size:26px;font-weight:700}.ocr .d{font-size:13px;line-height:1.35}.ocr small{color:var(--sub);font-size:12px}
 .tcb{padding-top:12px}.tinfo{min-height:62px;margin-bottom:8px}.tinfo .ti1{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.tinfo .ti1 b{font-size:20px}.tinfo .tid{margin-left:auto;font-size:12px;color:var(--sub)}.tinfo .ti2{font-size:12px;color:var(--sub);margin-top:2px}
-.tfig{height:clamp(320px,62vw,460px);touch-action:pan-y}.tfig.wsub{height:clamp(380px,78vw,540px)}.tfig canvas{position:absolute;inset:0;width:100%;height:100%}
+.tfig{height:clamp(360px,95vw,500px);touch-action:pan-y}.tfig.wsub{height:clamp(440px,118vw,580px)}.tfig canvas{position:absolute;inset:0;width:100%;height:100%}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.chip{min-height:34px;padding:0 12px;border:1px solid var(--line);border-radius:17px;background:none;color:var(--sub);font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}.chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
 .mal{display:flex;gap:12px;margin:8px 0 0}.mal i,.chip i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}.tips{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6;color:var(--sub)}.tips b{color:var(--ink)}
 
@@ -968,7 +968,7 @@ const LS = {
 const SRC = { us: '미국 주식', upbit: '업비트', binance: '바이낸스', csv: '파일' };
 const MKT = { us: { id: 'us:QQQ', sym: 'QQQ', src: 'us', name: '나스닥 100 (QQQ)' }, upbit: { id: 'upbit:KRW-BTC', sym: 'KRW-BTC', src: 'upbit', name: '비트코인 (업비트)' }, binance: { id: 'binance:BTCUSDT', sym: 'BTCUSDT', src: 'binance', name: '비트코인 (바이낸스)' } };
 const DEF = [{ id: 'us:IREN', sym: 'IREN', src: 'us', strat: 'auto' }, { id: 'upbit:KRW-BTC', sym: 'KRW-BTC', src: 'upbit', strat: 'auto' }, { id: 'binance:ETHUSDT', sym: 'ETHUSDT', src: 'binance', strat: 'auto' }, { id: 'us:NVDA', sym: 'NVDA', src: 'us', strat: 'auto' }];
-const S = { key: LS.get('key', ''), cost: LS.get('cost', 0.1), list: LS.get('list', null), alerts: LS.get('alerts', []), last: LS.get('last', {}), sel: LS.get('sel', 'us:IREN'), range: LS.get('range', 252), liveT: {}, fearOn: LS.get('fearOn', true), earnOn: LS.get('earnOn', true), earn: LS.get('earn', null), risk: LS.get('risk', 5) };
+const S = { key: LS.get('key', ''), cost: LS.get('cost', 0.1), list: LS.get('list', null), alerts: LS.get('alerts', []), last: LS.get('last', {}), sel: LS.get('sel', 'us:IREN'), range: LS.get('range2', 126), liveT: {}, fearOn: LS.get('fearOn', true), earnOn: LS.get('earnOn', true), earn: LS.get('earn', null), risk: LS.get('risk', 5) };
 /* 무료 시세에는 실적 발표일이 없어서 미리 넣어 둠 (마지막 줄은 예상일) */
 const DEF_EARN = {
   'us:IREN': '2023-09-13\n2024-02-15\n2024-05-15\n2024-08-28\n2024-11-26\n2025-02-12\n2025-05-14\n2025-08-28\n2025-11-06\n2026-02-05\n2026-05-07\n2026-08-27\n2026-11-05\n2027-02-04',
@@ -1819,7 +1819,7 @@ function chartTab(it, a) {
   const o = TC.on, chip = (k, t, c2) => '<button class="chip' + (o[k] ? ' on' : '') + '" data-tk="' + k + '">' + (c2 ? '<i style="background:' + c2 + '"></i>' : '') + t + '</button>';
   return '<div class="box tcb"><div id="tcInfo" class="tinfo"></div>'
     + '<div class="crow"><span class="seg" id="rng">' + [[63, '3달'], [126, '6달'], [252, '1년'], [756, '3년'], [0, '전체']].map(([v, t]) => '<button data-v="' + v + '" class="' + (S.range === v ? 'on' : '') + '">' + t + '</button>').join('') + '</span></div>'
-    + '<div class="fig tfig' + (o.sub ? ' wsub' : '') + '"><canvas id="cvP" aria-label="가격 차트. 누르면 그날 가격이 나와요"></canvas></div>'
+    + '<div class="fig tfig' + (o.sub ? ' wsub' : '') + '" id="lwc">' + (TC.lwFail ? '<canvas id="cvP" aria-label="가격 차트"></canvas>' : '') + '</div>'
     + '<div class="chips">' + chip('ma', '이평선') + chip('tl', '빗각') + chip('sr', '지지·저항') + chip('bb', '볼린저') + chip('vol', '거래량')
     + '<button class="chip' + (o.sub === 'rsi' ? ' on' : '') + '" data-ts="rsi">RSI</button><button class="chip' + (o.sub === 'macd' ? ' on' : '') + '" data-ts="macd">MACD</button></div>'
     + (o.ma ? '<p class="cap mal">' + MAS.map(([p, c2]) => '<span><i style="background:' + c2 + '"></i>' + p + '일</span>').join('') + '</p>' : '')
@@ -1830,7 +1830,7 @@ function chartTab(it, a) {
     + '<li><b>지지·저항</b> 여러 번 멈췄던 가격대. 괄호는 멈춘 횟수.</li>'
     + '<li><b>볼린저</b> 평소 움직이는 범위. 위 띠 밖은 많이 오른 상태, 아래 띠 밖은 많이 내린 상태.</li>'
     + '<li><b>RSI</b> 70 위는 과열, 30 아래는 침체. <b>MACD</b> 분홍 선이 하늘색 선 위면 오름 흐름.</li>'
-    + '<li>차트를 누르거나 밀면 그날 가격이 위에 나와요.</li>'
+    + '<li>두 손가락으로 벌리면 확대, 밀면 앞뒤로 이동. 누르고 있으면 그날 가격이 위에 나와요.</li>'
     + '<li>보조 도구예요. 시험해 보니 이것만으로 오를지 맞히긴 어려웠어요.</li></ul></details></div>';
 }
 /* ④ 더보기 탭 */
@@ -1899,9 +1899,9 @@ function renderDetail() {
   el.innerHTML = h + '</div>';
   el.querySelectorAll('[data-tab],[data-go]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab || b.dataset.go; LS.set('tab', S.tab); renderDetail(); });
   bindHold(it);
-  el.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.range = +b.dataset.v; LS.set('range', S.range); TC.pick = null; renderDetail(); });
-  el.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => { const k = b.dataset.tk; TC.on[k] = TC.on[k] ? 0 : 1; LS.set('tcOn', TC.on); renderDetail(); });
-  el.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { const k = b.dataset.ts; TC.on.sub = TC.on.sub === k ? '' : k; LS.set('tcOn', TC.on); renderDetail(); });
+  el.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.range = +b.dataset.v; LS.set('range2', S.range); TC.pick = null; renderDetail(); });
+  el.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => { const k = b.dataset.tk; TC.on[k] = TC.on[k] ? 0 : 1; LS.set('tcOn2', TC.on); renderDetail(); });
+  el.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { const k = b.dataset.ts; TC.on.sub = TC.on.sub === k ? '' : k; LS.set('tcOn2', TC.on); renderDetail(); });
   el.querySelectorAll('#pre button').forEach(b => b.onclick = () => { it.strat = b.dataset.v; LS.set('list', S.list); const d = readBars(it.id); if (d) R[it.id] = analyze(it, d); renderList(); renderDetail(); });
   if ($('more')) $('more').addEventListener('toggle', () => { S.moreOpen = $('more').open; drawAll(); });
   if ($('bDel')) $('bDel').onclick = () => delItem(it.id);
@@ -2076,7 +2076,7 @@ function strip(cv, sc) {
   g.fillStyle = col('--sub'); g.font = '12px "Inter Tight", "Noto Sans KR", sans-serif'; g.fillText('위험', W - P.r + 6, H / 2 + 4);
 }
 /* ===== 트레이더 차트: 캔들·이평선·추세선(빗각)·지지/저항·볼린저·거래량·RSI·MACD, 누르면 그날 가격 ===== */
-const TC = { on: Object.assign({ ma: 1, tl: 1, sr: 0, bb: 0, vol: 1, sub: 'rsi' }, LS.get('tcOn', {})), pick: null, cache: null };
+const TC = { on: Object.assign({ ma: 1, tl: 0, sr: 0, bb: 0, vol: 1, sub: '' }, LS.get('tcOn2', {})), pick: null, cache: null };
 const MAS = [[5, '#f0b429'], [20, '#e8418c'], [60, '#14b8c4'], [120, '#9b7bff']];
 const TL_S = '#2fbf71', TL_R = '#f2853a';
 function smaA(c, n) { const o = new Array(c.length).fill(null); let s = 0; for (let i = 0; i < c.length; i++) { s += c[i]; if (i >= n) s -= c[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
@@ -2216,11 +2216,57 @@ function tcBind() {
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { TC.pick = null; tcDraw(); } });
 }
+/* ===== 차트 (TradingView Lightweight Charts): 두 손가락 확대, 밀어서 이동, 누르면 그날 가격 ===== */
+const LW_URL = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js';
+let lwP = null;
+function lwLoad() { if (window.LightweightCharts) return Promise.resolve(true); if (lwP) return lwP; lwP = new Promise(ok => { const s = document.createElement('script'); s.src = LW_URL; s.async = true; s.onload = () => ok(!!window.LightweightCharts); s.onerror = () => { lwP = null; ok(false); }; document.head.appendChild(s); }); return lwP; }
+function lwMount() {
+  const box = $('lwc'); if (!box) return;
+  if (TC.lw && TC.lwBox === box && box.childElementCount) return;
+  lwLoad().then(ok => { if (ok && $('lwc') === box) { lwBuild(box); TC.lwBox = box; } else if (!ok) { TC.lwFail = 1; renderDetail(); } });
+}
+function lwBuild(box) {
+  const a = R[S.sel], it = S.list.find(x => x.id === S.sel); if (!a || !a.bars || a.bars.length < 30 || !it) return;
+  if (TC.lw) { try { TC.lw.remove(); } catch (e) {} TC.lw = null; }
+  box.innerHTML = '';
+  const L = window.LightweightCharts, b = a.bars, n = b.length, K = tcCalc(b), on = TC.on, src = it.src, C = { ink: col('--ink'), sub: col('--sub'), line: col('--line'), up: col('--up'), dn: col('--dn') };
+  const fmtA = v => v >= 1000 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(2) : String(+v.toPrecision(4));
+  const ch = L.createChart(box, {
+    autoSize: true, layout: { background: { type: 'solid', color: 'transparent' }, textColor: C.sub, fontSize: 11, fontFamily: '"Inter Tight","Noto Sans KR",sans-serif', panes: { separatorColor: C.line } },
+    grid: { vertLines: { visible: false }, horzLines: { color: C.line } },
+    rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: on.vol ? 0.22 : 0.06 } }, timeScale: { borderVisible: false, rightOffset: 4, minBarSpacing: 0.5 },
+    crosshair: { mode: 0, vertLine: { color: C.sub, labelBackgroundColor: C.sub }, horzLine: { color: C.sub, labelBackgroundColor: C.sub } },
+    localization: { priceFormatter: fmtA, dateFormat: 'yyyy-MM-dd' }, handleScroll: { vertTouchDrag: false }
+  });
+  TC.lw = ch;
+  const T = b.map(x => x.d), cs = ch.addSeries(L.CandlestickSeries, { upColor: C.up, downColor: C.dn, borderVisible: false, wickUpColor: C.up, wickDownColor: C.dn, priceLineVisible: false });
+  cs.setData(b.map(x => ({ time: x.d, open: x.o, high: x.h, low: x.l, close: x.c })));
+  if (on.vol) { const vs = ch.addSeries(L.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }); vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } }); vs.setData(b.map(x => ({ time: x.d, value: x.v || 0, color: (x.c >= x.o ? C.up : C.dn) + '66' }))); }
+  const line = (arr, color, o) => { const s2 = ch.addSeries(L.LineSeries, Object.assign({ color, lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }, o || {}), (o && o.pane) || 0); s2.setData(arr.map((v, i) => v == null ? { time: T[i] } : { time: T[i], value: v })); return s2; };
+  if (on.ma) MAS.forEach(([p, c2], k) => line(K.ma[k], c2));
+  if (on.bb) { line(K.bb.up, C.sub, { lineStyle: 2 }); line(K.bb.dn, C.sub, { lineStyle: 2 }); }
+  /* 빗각·지지저항은 지금 고른 기간 안에서 찾음 */
+  const win = S.range ? Math.min(n, S.range) : n, from = n - win, V = b.slice(from), Hh = V.map(x => x.h), Ll = V.map(x => x.l), kk = Math.max(3, Math.round(win / 30)), pvH = pivotsOf(Hh, kk, true), pvL = pivotsOf(Ll, kk, false), lt = v => Math.log(v);
+  if (on.tl && win >= 40) [[trendLine(Ll.map(lt), pvL, false), TL_S, '지지 빗각'], [trendLine(Hh.map(lt), pvH, true), TL_R, '저항 빗각']].forEach(([t, c2, nm]) => {
+    if (!t) return; const at = i => Math.exp(t.y0 + t.m * (i - t.a)), s2 = ch.addSeries(L.LineSeries, { color: c2, lineWidth: 2, lastValueVisible: true, priceLineVisible: false, title: nm, crosshairMarkerVisible: false });
+    s2.setData([{ time: V[t.a].d, value: at(t.a) }, { time: V[t.b].d, value: at(t.b) }, { time: V[win - 1].d, value: at(win - 1) }].filter((x, i, A) => !i || x.time > A[i - 1].time));
+  });
+  if (on.sr) srLevels(Hh, Ll, pvH, pvL, V[win - 1].c).forEach(s2 => cs.createPriceLine({ price: s2.v, color: s2.t === '저항' ? TL_R : TL_S, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: s2.t + ' ' + s2.n + '번' }));
+  const hold = S.hold[S.sel]; if (hold && hold.avg > 0) cs.createPriceLine({ price: +hold.avg, color: C.sub, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: '내 평단' });
+  if (on.sub === 'rsi') { const r = line(K.rsi, '#b07cff', { pane: 1, lineWidth: 1.5, lastValueVisible: true }); r.createPriceLine({ price: 70, color: C.sub, lineStyle: 2, lineWidth: 1, axisLabelVisible: false }); r.createPriceLine({ price: 30, color: C.sub, lineStyle: 2, lineWidth: 1, axisLabelVisible: false }); }
+  if (on.sub === 'macd') { const M = K.macd, hs = ch.addSeries(L.HistogramSeries, { lastValueVisible: false, priceLineVisible: false }, 1); hs.setData(M.h.map((v, i) => v == null ? { time: T[i] } : { time: T[i], value: v, color: (v >= 0 ? C.up : C.dn) + '88' })); line(M.m, '#e8418c', { pane: 1 }); line(M.sg, '#14b8c4', { pane: 1 }); }
+  if (on.sub) { const P = ch.panes(); if (P[1]) { P[0].setStretchFactor(3); P[1].setStretchFactor(1); } }
+  ch.timeScale().setVisibleLogicalRange({ from: n - win - 0.5, to: n + 3 });
+  const idx = new Map(T.map((d, i) => [d, i]));
+  ch.subscribeCrosshairMove(p => { const i = p && p.time != null ? idx.get(typeof p.time === 'string' ? p.time : p.time.year + '-' + String(p.time.month).padStart(2, '0') + '-' + String(p.time.day).padStart(2, '0')) : null; TC.pick = i == null ? null : i; tcInfo(b, 0, i == null ? n - 1 : i, K, src); });
+  tcInfo(b, 0, n - 1, K, src);
+}
 function drawAll() {
   const a = R[S.sel]; if (!a || !a.r || a.r.error) return;
   const r = a.r, b = a.bars, n = b.length, from = S.range ? Math.max(r.start, n - S.range) : r.start;
   const ds = b.slice(from).map(x => x.d);
-  if ($('cvP')) { tcDraw(); tcBind(); }
+  if ($('lwc') && !TC.lwFail) lwMount();
+  if ($('cvP') && TC.lwFail) { tcDraw(); tcBind(); }
   const m = MODEL && MODEL.ok && MODEL.per[S.sel];
   const rs = [{ y: b.slice(from).map(x => x.c), color: col('--ink'), w: 1.6 }, { y: r.stops.slice(from), color: col('--dn'), w: 1.2, dash: [2, 3] }];
   rs.dates = ds;
