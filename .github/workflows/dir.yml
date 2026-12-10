@@ -28,7 +28,11 @@ jobs:
       - name: publish
         if: always()
         run: |
-          mkdir -p pub && cp dir_log.txt pub/ 2>/dev/null; cp out/dir_test.json pub/ 2>/dev/null; cd pub
+          mkdir -p pub
+          cp dir_log.txt pub/ || echo none > pub/dir_log.txt
+          cp out/dir_test.json pub/ || true
+          ls -la out || true
+          cd pub
           git init -q -b dirtest-out
           git add .
           git -c user.name=trainer -c user.email=trainer@users.noreply.github.com commit -qm "dir test $(date -u +%F)"
