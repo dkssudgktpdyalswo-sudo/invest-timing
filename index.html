@@ -182,6 +182,9 @@ button.card.acct{display:block;width:100%;text-align:left;border:1px solid var(-
 .okb{background:var(--card);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px;color:#2fa866;font-weight:500}.view .okb{background:var(--bg)}
 .tb.lk{color:var(--ink);padding:0}.kv .chip{margin-left:2px}
 #iRz{min-height:44px}
+.why3{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:14px}.why3 li b{display:inline-block;min-width:64px;font-weight:600;margin-right:4px}
+.ct{margin:0 0 10px;font-size:14px;line-height:1.55}
+.kv2{padding:6px 0;border-top:1px solid var(--line)}.kv2:first-of-type{border-top:0}.kv2 span{display:block;font-size:12px;color:var(--sub)}.kv2 b{font-weight:400;font-size:14px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:0}.d-lo{background:#2fa866}.d-mid{background:#e2a336}.d-hi{background:var(--up)}
 .rk-lo{color:#2fa866}.rk-mid{color:#e2a336}.rk-hi{color:var(--up)}
 .rt2{display:flex;flex-direction:column;align-items:flex-end;gap:4px;white-space:nowrap}.rt2 small{font-size:12px;color:var(--sub)}
@@ -782,6 +785,7 @@ var Model = (function () {
   }
   /* ===== 위험 점수: 앞으로 크게 빠질 가능성 (흔들림·하락 흐름·시장 상태로 판단) ===== */
   var RISKN = ['최근 1달 흔들림', '최근 5달 흔들림', '내릴 때 흔들림', '최근 고점 대비 하락', '200일 평균과 거리', '최근 3달 흐름', '하루 최대 변동', '시장 따라 움직이는 정도', '시장 흔들림', '시장 고점 대비 하락', '공포 지수'];
+  var RISKV = [['작음', '보통', '큼'], ['작음', '보통', '큼'], ['작음', '보통', '큼'], ['많이 빠짐', '조금 빠짐', '고점 근처'], ['아래', '근처', '위'], ['내림', '보통', '오름'], ['작음', '보통', '큼'], ['작음', '보통', '큼'], ['작음', '보통', '큼'], ['많이 빠짐', '조금 빠짐', '고점 근처'], ['낮음', '보통', '높음']];
   function sdOf(a, i0, i1) { var n = 0, m = 0, q = 0; for (var k = i0; k <= i1; k++) { var v = a[k]; if (v == null) continue; n++; var d = v - m; m += d / n; q += d * (v - m); } return n > 5 ? Math.sqrt(q / (n - 1)) : null; }
   function riskFeat(b, ctx) {
     var N = b.length, c = b.map(function (x) { return x.c; }), r = new Array(N).fill(null), mr = new Array(N).fill(null), mk = ctx && ctx.mk, out = new Array(N).fill(null);
@@ -803,7 +807,7 @@ var Model = (function () {
     var F = riskFeat(b, ctx), x = F[F.length - 1]; if (!x) return null;
     var l = relLogit(R.rm, x), sc = pctlQ(R.q, l), bin = Math.min(9, Math.floor(sc / 10)), cb = R.cal && R.cal.bins[bin];
     var p = cb && cb.n ? cb.r : R.cal.all;
-    var con = R.rm.w.map(function (w, j) { var z = Math.max(-4, Math.min(4, (x[j] - R.rm.mu[j]) / R.rm.sd[j])); return { t: RISKN[j], c: w * z, z: z }; }).sort(function (a2, b2) { return Math.abs(b2.c) - Math.abs(a2.c); });
+    var con = R.rm.w.map(function (w, j) { var z = Math.max(-4, Math.min(4, (x[j] - R.rm.mu[j]) / R.rm.sd[j])); return { t: RISKN[j], c: w * z, z: z, v: RISKV[j][z <= -1 ? 0 : z >= 1 ? 2 : 1] }; }).sort(function (a2, b2) { return Math.abs(b2.c) - Math.abs(a2.c); });
     return { p: p, base: R.cal.all, sc: sc, con: con, X: R.X, W: R.w };
   }
   /* ===== 시장 대비 점수: 같은 날 다른 종목들 사이 순위로 배움 (서버 학습과 앱이 같이 씀) ===== */
@@ -1637,42 +1641,35 @@ function actWhy(z, it) {
   if (z.act === 'up') return z.lvl === 'lo' ? '위험이 낮은 편이라 비중을 더 실어도 돼요.' : '다른 종목보다 위험이 작아서 비중을 조금 더 실어도 돼요.';
   return '지금 비중이 적정 범위예요.';
 }
-/* ① 요약 탭 */
+/* ① 요약 탭: 결론 하나 + 근거 세 줄 */
 function sumTab(it, a) {
   const Z = sizing(), z = Z.it[it.id], g = Z.g[isCoin(it) ? 'coin' : 'stock'];
   if (!z) return '<div class="dir"><p>' + (a.bars && a.bars.length < 130 ? '가격 기록이 짧아서 아직 위험을 계산할 수 없어요.' : '위험을 계산하고 있어요.') + '</p></div>' + holdBox(it, a, null) + bizMini(it);
-  const RM = MODEL.riskM[z.c], X = Math.round(RM.X * 100);
-  let h = '';
-  if (z.tgt != null) {
-    const mx = Math.max(z.cur, z.tgt, 0.01) * 1.6;
-    h += '<div class="act a-' + z.act + '"><span class="l1">할 일</span><b class="l2">' + (z.act === 'new' ? '담는다면 최대 ' + Math.round(z.tgt * 100) + '%' : ACT[z.act] + (z.act !== 'keep' ? ' · 약 ' + moneyOf(z.amt, z.ccy) + '어치' : '')) + '</b><p class="l3">' + actWhy(z, it) + (g && g.e < 0.99 && z.act === 'down' ? ' 시장 전체 위험도 커서 현금을 늘리는 쪽이에요.' : '') + '</p>'
-      + (z.held ? '<div class="wbar"><i style="width:' + (z.cur / mx * 100).toFixed(1) + '%"></i><b style="left:' + (z.tgt / mx * 100).toFixed(1) + '%"></b></div><div class="wlg"><span>지금 ' + Math.round(z.cur * 100) + '%</span><span>적정 ' + Math.round(z.tgt * 100) + '% (흰 선)</span></div>' : '') + '</div>';
-  }
-  h += '<div class="kp">' + metric('한 달 안에 ' + X + '% 넘게 빠질 확률', pP(z.p), '평소 ' + pP(z.base) + ' · ' + LVL[z.lvl], 'rk-' + z.lvl)
-    + (z.rank != null ? metric('1년 동안 시장보다 더 오를 쪽', (z.rank >= 50 ? '상위 ' + Math.max(1, 100 - z.rank) : '하위 ' + Math.max(1, z.rank)) + '%', '참고용') : metric('보유', z.held ? Math.round(z.cur * 100) + '%' : '없음', '계좌 중 비중')) + '</div>';
+  const RM = MODEL.riskM[z.c], X = Math.round(RM.X * 100), bs = btSum(z.c), times = z.p / z.base;
+  const head = z.tgt == null ? '갖고 있는 종목을 넣어 주세요' : z.act === 'new' ? '담는다면 최대 ' + Math.round(z.tgt * 100) + '%' : ACT[z.act] + (z.act !== 'keep' ? ' · 약 ' + moneyOf(z.amt, z.ccy) : '');
+  const L = [];
+  L.push('<b>위험</b> 한 달 안에 ' + X + '% 넘게 빠질 확률 ' + pP(z.p) + ' · ' + (times >= 1.5 ? '평소의 ' + times.toFixed(1) + '배' : times <= 0.75 ? '평소보다 낮음' : '평소 수준'));
+  if (z.tgt != null) L.push('<b>비중</b> ' + (z.held ? '지금 ' + Math.round(z.cur * 100) + '% → 적정 ' + Math.round(z.tgt * 100) + '%' : '안 갖고 있음 · 담는다면 ' + Math.round(z.tgt * 100) + '%까지') + (g && g.e < 0.99 ? ' (지금은 현금을 늘리는 때)' : ''));
+  if (z.rank != null) L.push('<b>1년 순위</b> ' + (z.rank >= 50 ? '상위 ' + Math.max(1, 100 - z.rank) : '하위 ' + Math.max(1, z.rank)) + '% · 참고만');
+  if (bs) L.push('<b>믿을 만한가</b> 이 방식대로 했으면 크게 빠질 때 손실이 ' + pct(bs.ew.mdd, 0) + ' → ' + pct(bs.rk.mdd, 0) + '로 줄었어요 (대신 수익은 조금 덜)');
+  let h = '<div class="act a-' + z.act + '"><span class="l1">결론</span><b class="l2">' + head + '</b><ul class="why3">' + L.map(x => '<li>' + x + '</li>').join('') + '</ul>' + '<p class="cap" style="margin:8px 0 0">오를지 내릴지는 못 맞혀요. 크게 빠질 때 덜 다치게 얼마나 담을지만 알려줘요.</p>'
+    + (z.held && z.tgt != null ? (() => { const mx = Math.max(z.cur, z.tgt, 0.01) * 1.6; return '<div class="wbar"><i style="width:' + (z.cur / mx * 100).toFixed(1) + '%"></i><b style="left:' + (z.tgt / mx * 100).toFixed(1) + '%"></b></div><div class="wlg"><span>지금 ' + Math.round(z.cur * 100) + '%</span><span>적정 ' + Math.round(z.tgt * 100) + '% (흰 선)</span></div>'; })() : '') + '</div>';
   const yrs = (a.bars ? a.bars.length : 0) / (isCoin(it) ? 365 : 252);
   if (yrs < 1.5) h += '<p class="warn" style="margin:0">기록이 약 ' + (Math.round(yrs * 10) / 10) + '년뿐이라 위험 계산이 덜 정확해요.</p>';
-  h += holdBox(it, a, null) + bizMini(it);
-  const bs = btSum(z.c);
-  h += '<details class="info"><summary>ⓘ 적정 비중은 어떻게 정하나요?</summary><div>'
-    + '<p><b>위험</b> 최근 흔들림, 고점 대비 하락, 시장 상태 등으로 한 달 안에 ' + X + '% 넘게 빠질 확률을 계산해요. 시험에서 꽤 잘 맞았어요.</p>'
-    + '<p><b>비중</b> 위험이 클수록 적게 담아요.' + (z.c === 'stock' ? ' 1년 순위가 높으면 조금 더 담아요.' : '') + (S.cashOn !== false ? ' 갖고 있는 종목 전체가 위험하면 현금을 늘려요(최대 절반까지).' : ' 현금 비중은 그대로 두고 종목끼리만 나눠요.') + '</p>'
-    + (bs ? '<p><b>이렇게 했다면</b> ' + esc(bs.from.slice(0, 4)) + '-' + esc(bs.to.slice(0, 4)) + '년 시험에서 최대 손실이 ' + pct(bs.ew.mdd, 0) + ' → ' + pct(bs.rk.mdd, 0) + '로 줄었어요. 대신 1년 수익은 ' + (bs.ew.cagr * 100).toFixed(1) + '% → ' + (bs.rk.cagr * 100).toFixed(1) + '%였어요.</p>' : '')
-    + '<p>수익을 올려 주는 방식이 아니라, 크게 잃지 않게 해 주는 방식이에요. 지금 비중과 2%p 넘게(또는 25% 넘게) 차이 날 때만 할 일을 띄워요.</p></div></details>';
-  return h;
+  return h + holdBox(it, a, null) + bizMini(it);
 }
 /* ② 근거 탭 */
 function whyTab(it, a) {
   const Z = sizing(), z = Z.it[it.id], rk = MODEL && MODEL.risk && MODEL.risk[it.id];
   if (!z || !rk) return '<div class="dir"><p>위험을 계산하고 있어요.</p></div>' + bizBox(it);
   const RM = MODEL.riskM[z.c], X = Math.round(RM.X * 100);
-  let h = '<div class="box"><h3>위험을 움직인 것<span>영향 큰 순</span></h3><ul class="fac">' + rk.con.slice(0, 5).map(c => '<li><span class="a ' + (c.c >= 0 ? 'up' : 'dn') + '">' + (c.c >= 0 ? '▲' : '▼') + '</span><span class="t">' + esc(c.t) + '</span><span class="v">' + (c.z >= 1 ? '큼' : c.z <= -1 ? '작음' : '보통') + '</span></li>').join('') + '</ul><p class="cap">▲ 위험을 올림 · ▼ 위험을 내림 · 오른쪽은 다른 날들과 비교한 크기</p></div>';
+  let h = '<div class="box"><h3>위험을 움직인 것<span>영향 큰 순</span></h3><ul class="fac">' + rk.con.slice(0, 5).map(c => '<li><span class="a ' + (c.c >= 0 ? 'up' : 'dn') + '">' + (c.c >= 0 ? '▲' : '▼') + '</span><span class="t">' + esc(c.t) + '</span><span class="v">' + esc(c.v || '') + '</span></li>').join('') + '</ul><p class="cap">▲ 위험을 올림 · ▼ 위험을 내림 · 오른쪽은 지금 상태</p></div>';
   const bs = btSum(z.c);
-  if (bs) h += '<div class="box"><h3>이 방식대로 했다면<span>' + esc(bs.from.slice(0, 4)) + '-' + esc(bs.to.slice(0, 4)) + '</span></h3><div class="scroll"><table><thead><tr><th></th><th>그냥 들고 있기</th><th>적정 비중대로</th></tr></thead><tbody>'
+  if (bs) h += '<div class="box"><h3>이 방식이 맞았나<span>' + esc(bs.from.slice(0, 4)) + '-' + esc(bs.to.slice(0, 4)) + '</span></h3><div class="scroll"><table><thead><tr><th></th><th>그냥 들고 있기</th><th>적정 비중대로</th></tr></thead><tbody>'
     + '<tr><td>1년 수익</td><td>' + (bs.ew.cagr * 100).toFixed(1) + '%</td><td>' + (bs.rk.cagr * 100).toFixed(1) + '%</td></tr>'
     + '<tr><td>가장 큰 손실</td><td class="dn">' + pct(bs.ew.mdd, 0) + '</td><td class="dn">' + pct(bs.rk.mdd, 0) + '</td></tr>'
-    + '<tr><td>수익 대비 흔들림</td><td>' + bs.ew.sharpe.toFixed(2) + '</td><td>' + bs.rk.sharpe.toFixed(2) + '</td></tr></tbody></table></div>'
-    + '<p class="cap">' + (z.c === 'stock' ? '미국 주식' : '코인') + ' ' + bs.K + '종목 묶음 300개를 무작위로 만들어 매달 적정 비중대로 다시 맞췄을 때예요. 기간마다 그 전 기록으로만 배워서 시험했어요' + (z.c === 'stock' ? ' (그때 S&P 500에 있던 종목만)' : '') + '. 수익 대비 흔들림은 클수록 좋아요.</p>'
+    + '<tr><td>흔들림 대비 수익</td><td>' + bs.ew.sharpe.toFixed(2) + '</td><td>' + bs.rk.sharpe.toFixed(2) + '</td></tr></tbody></table></div>'
+    + '<p class="cap">' + (z.c === 'stock' ? '미국 주식' : '코인') + ' ' + bs.K + '종목 묶음 300개를 무작위로 만들어 매달 적정 비중대로 다시 맞췄을 때예요. 기간마다 그 전 기록으로만 배워서 시험했어요' + (z.c === 'stock' ? ' (그때 S&P 500에 있던 종목만)' : '') + '. 흔들림 대비 수익은 클수록 좋아요.</p>'
     + '<details><summary class="cap">기간별로 보기</summary><div class="scroll"><table><thead><tr><th>기간</th><th>그냥 들고 있기</th><th>적정 비중대로</th></tr></thead><tbody>' + bs.folds.map(f => '<tr><td>' + esc(f.from.slice(0, 4)) + '-' + esc(f.to.slice(2, 4)) + '</td><td>' + (f.EW.cagr * 100).toFixed(0) + '% / ' + pct(f.EW.mdd, 0) + '</td><td>' + (f[bs.key].cagr * 100).toFixed(0) + '% / ' + pct(f[bs.key].mdd, 0) + '</td></tr>').join('') + '</tbody></table></div><p class="cap">1년 수익 / 가장 큰 손실</p></details></div>';
   const fo = RM.cal.folds || [], tp = fo.filter(f => f.top != null);
   if (tp.length) h += '<div class="box"><h3>위험 계산이 맞았나</h3>' + kv('위험 높게 본 종목 (상위 20%)', X + '% 넘게 빠짐 ' + pP(tp.reduce((a2, f) => a2 + f.top, 0) / tp.length)) + kv('위험 낮게 본 종목 (하위 20%)', pP(tp.reduce((a2, f) => a2 + f.bot, 0) / tp.length)) + kv('평소', pP(RM.cal.all)) + '<p class="cap">' + fo.length + '번 시험 평균 · 맞히는 정도 ' + fo.map(f => f.auc.toFixed(2)).join(', ') + ' (0.5 찍기, 1 완벽)</p></div>';
@@ -1697,7 +1694,7 @@ function bizMini(it) {
   if (it.src !== 'us') return '';
   const f = S.fkey ? fhOf(it.id) : null, bz = bizScore(f), ne = nextEarn(it.id);
   if (!bz && !ne) return '';
-  return '<div class="box"><h3>기업' + (S.fkey ? '<button class="tb" data-go="why">자세히</button>' : '') + '</h3>' + (bz ? kv('기업 점수', '<b class="' + scCls(bz.score) + '">' + bz.score + '</b>') : '') + (ne ? kv('다음 실적 발표', esc(ne)) : '') + '</div>';
+  return '<div class="box"><h3>기업' + (S.fkey ? '<button class="tb" data-go="more">자세히</button>' : '') + '</h3>' + (bz ? kv('기업 점수', '<b class="' + scCls(bz.score) + '">' + bz.score + '</b>') : '') + (ne ? kv('다음 실적 발표', esc(ne)) : '') + '</div>';
 }
 function bizBox(it) {
   if (it.src !== 'us') return '';
@@ -1705,7 +1702,7 @@ function bizBox(it) {
   const f = fhOf(it.id), bz = bizScore(f);
   if (!f) return '<div class="box"><h3>기업<span>받는 중</span></h3></div>';
   let h = '<div class="box"><h3>기업 점수 ' + (bz ? '<b class="' + scCls(bz.score) + '">' + bz.score + '</b>' : '-') + '<span>' + esc(f.prof && f.prof.finnhubIndustry || '') + '</span></h3>';
-  h += bz ? bz.parts.map(x => kv(x.t, esc(x.v))).join('') : '<p class="cap">' + esc(f.err || '기업 정보를 받지 못했어요.') + '</p>';
+  h += bz ? bz.parts.map(x => '<div class="kv2"><span>' + x.t + '</span><b>' + esc(x.v) + '</b></div>').join('') : '<p class="cap">' + esc(f.err || '기업 정보를 받지 못했어요.') + '</p>';
   h += '<p class="cap">과거 검증은 못 한 참고 점수예요. 위 점수와 둘 다 좋을 때 더 믿을 만해요.</p>';
   if (f.news && f.news.length) h += '<p class="sub">최근 7일 뉴스</p><ul class="news">' + f.news.map(n => '<li><a href="' + esc(/^https?:/.test(n.u || '') ? n.u : '#') + '" target="_blank" rel="noopener">' + esc(n.h || '') + '</a><small>' + esc(n.s || '') + ' · ' + esc(new Date(n.t * 1000).toISOString().slice(5, 10)) + '</small></li>').join('') + '</ul>';
   return h + '</div>';
@@ -1713,11 +1710,10 @@ function bizBox(it) {
 /* ③ 차트 탭 */
 function chartTab(it, a) {
   const r = a.r; if (!r || r.error) return '<div class="dir"><p>' + esc(r && r.error || '가격 기록이 짧아요.') + '</p></div>';
-  const m = MODEL && MODEL.ok && MODEL.per[it.id];
-  return '<div class="box"><div class="crow"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span><span class="lg"><i style="background:var(--mut)"></i>200일 평균</span></span>'
+  const h = S.hold[it.id], hasAvg = h && h.avg > 0;
+  return '<div class="box"><div class="crow"><span><span class="lg"><i style="background:var(--ink)"></i>가격</span>' + (hasAvg ? '<span class="lg"><i style="background:var(--mut)"></i>내 평단</span>' : '') + '</span>'
     + '<span class="seg" id="rng">' + [[126, '6달'], [252, '1년'], [756, '3년'], [0, '전체']].map(([v, t]) => '<button data-v="' + v + '" class="' + (S.range === v ? 'on' : '') + '">' + t + '</button>').join('') + '</span></div>'
-    + '<div class="fig"><canvas id="cvP" aria-label="가격 차트"></canvas></div>'
-    + (MODEL && MODEL.risk && MODEL.risk[it.id] ? '<div class="crow" style="margin-top:12px"><b>그날의 위험</b><span class="scl">낮음 <i></i> 높음</span></div><div class="strip"><canvas id="cvS" aria-label="날짜별 위험"></canvas></div><p class="cap">빨갈수록 크게 빠질 위험이 컸던 날이에요.</p>' : '') + '</div>';
+    + '<div class="fig"><canvas id="cvP" aria-label="가격"></canvas></div></div>';
 }
 /* ④ 더보기 탭 */
 function moreTab(it, a) {
@@ -1777,10 +1773,11 @@ function renderDetail() {
   let h = '<div class="dh"><h2>' + esc(np.main) + '<small>' + esc(np.sub) + '</small></h2><p class="dpx">' + esc(money(p, it.src)) + ' <span class="' + cls(ch) + '">' + pct(ch, 2) + '</span></p></div>';
   if (a.gap) h += '<p class="warn"><b>' + esc(a.gap.from) + ' - ' + esc(a.gap.to) + ' 기록이 끊겨 있어요.</b> 다른 회사가 같은 코드를 썼을 수 있어서 ' + esc(a.gap.to) + ' 이후만 썼어요.</p>';
   if (inf && LEV.test(inf.name)) h += '<p class="warn"><b>레버리지·인버스 상품이에요.</b> 오래 들고 있을수록 손해가 쌓이기 쉬워요.</p>';
-  const T = [['sum', '요약'], ['why', '근거'], ['chart', '차트'], ['more', '더보기']];
+  const T = [['sum', '요약'], ['chart', '차트'], ['more', '자세히']];
+  if (S.tab === 'why') S.tab = 'more';
   if (!T.some(x => x[0] === S.tab)) S.tab = 'sum';
   h += '<nav class="tabs" role="tablist">' + T.map(([k, t]) => '<button role="tab" data-tab="' + k + '" class="' + (S.tab === k ? 'on' : '') + '" aria-selected="' + (S.tab === k) + '">' + t + '</button>').join('') + '</nav><div class="tbody">';
-  h += S.tab === 'why' ? whyTab(it, a) : S.tab === 'chart' ? chartTab(it, a) : S.tab === 'more' ? moreTab(it, a) : sumTab(it, a);
+  h += S.tab === 'chart' ? chartTab(it, a) : S.tab === 'more' ? whyTab(it, a) + moreTab(it, a) : sumTab(it, a);
   el.innerHTML = h + '</div>';
   el.querySelectorAll('[data-tab],[data-go]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab || b.dataset.go; LS.set('tab', S.tab); renderDetail(); });
   bindHold(it);
@@ -1928,6 +1925,8 @@ function chart(cv, series, marks) {
     g.beginPath(); g.moveTo(P.l, y); g.lineTo(W - P.r, y); g.stroke();
     g.fillText(fmt(v), W - P.r + 6, y + 4);
   }
+  /* 위험이 높았던 구간을 옅은 빨간색으로 */
+  if (series.bands) { g.fillStyle = col('--upbg') || 'rgba(255,90,76,.15)'; let s0 = -1; for (let i = 0; i <= N; i++) { const on = i < N && series.bands[i]; if (on && s0 < 0) s0 = i; if (!on && s0 >= 0) { g.fillRect(X(s0) - 1, P.t, Math.max(2, X(i - 1) - X(s0) + 2), H - P.t - P.b); s0 = -1; } } g.fillStyle = col('--sub'); }
   const dates = series.dates || [];
   if (dates.length) { const idx = narrow ? [0, N - 1] : [0, Math.floor(N / 2), N - 1]; idx.forEach((i, j) => { const t = dates[i] || '', w = g.measureText(t).width; g.fillText(t, X(i) - (j === 0 ? 0 : j === idx.length - 1 ? w : w / 2), H - 5); }); }
   series.forEach(s => {
@@ -1959,11 +1958,11 @@ function strip(cv, sc) {
 function drawAll() {
   const a = R[S.sel]; if (!a || !a.r || a.r.error) return;
   const r = a.r, b = a.bars, n = b.length, from = S.range ? Math.max(r.start, n - S.range) : r.start;
-  const ds = b.slice(from).map(x => x.d), ser = [{ y: b.slice(from).map(x => x.c), color: col('--ink'), w: 1.6 }, { y: r.I.smaL.slice(from), color: col('--mut'), w: 1.4, dash: [5, 4] }];
+  const ds = b.slice(from).map(x => x.d), ser = [{ y: b.slice(from).map(x => x.c), color: col('--ink'), w: 1.8 }];
   ser.dates = ds;
+  const h1 = S.hold[S.sel]; if (h1 && h1.avg > 0) ser.push({ y: ds.map(() => +h1.avg), color: col('--mut'), w: 1.2, dash: [5, 4] });
   chart($('cvP'), ser);
   const m = MODEL && MODEL.ok && MODEL.per[S.sel];
-  const it0 = S.list.find(x => x.id === S.sel); if ($('cvS') && it0) { const hm = riskHist(it0, a); if (hm) strip($('cvS'), ds.map(d => hm.has(d) ? Math.max(5, Math.min(95, 50 + (hm.get(d) - 1) * 30)) : null)); }
   const rs = [{ y: b.slice(from).map(x => x.c), color: col('--ink'), w: 1.6 }, { y: r.stops.slice(from), color: col('--dn'), w: 1.2, dash: [2, 3] }];
   rs.dates = ds;
   chart($('cvR'), rs, r.marks.filter(m => m.i >= from).map(m => ({ i: m.i - from, t: m.t })));
