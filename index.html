@@ -769,6 +769,32 @@ var Model = (function () {
     });
     return { ok: true, val: val, before: before, groups: groups, cal: cal, flip: flip, solo: solo, per: per, used: m.used, n: nAll, nTr: nTr, saved: { m: m, val: val, before: before, groups: groups, q: q, allRate: allRate, n: nAll, cal: cal, flip: flip, solo: solo, nTr: nTr } };
   }
+  /* ===== 위험 점수: 앞으로 크게 빠질 가능성 (흔들림·하락 흐름·시장 상태로 판단) ===== */
+  var RISKN = ['최근 1달 흔들림', '최근 5달 흔들림', '내릴 때 흔들림', '최근 고점 대비 하락', '200일 평균과 거리', '최근 3달 흐름', '하루 최대 변동', '시장 따라 움직이는 정도', '시장 흔들림', '시장 고점 대비 하락', '공포 지수'];
+  function sdOf(a, i0, i1) { var n = 0, m = 0, q = 0; for (var k = i0; k <= i1; k++) { var v = a[k]; if (v == null) continue; n++; var d = v - m; m += d / n; q += d * (v - m); } return n > 5 ? Math.sqrt(q / (n - 1)) : null; }
+  function riskFeat(b, ctx) {
+    var N = b.length, c = b.map(function (x) { return x.c; }), r = new Array(N).fill(null), mr = new Array(N).fill(null), mk = ctx && ctx.mk, out = new Array(N).fill(null);
+    for (var i = 1; i < N; i++) { r[i] = Math.log(c[i] / c[i - 1]); if (mk && mk[i] != null && mk[i - 1] != null) mr[i] = Math.log(mk[i] / mk[i - 1]); }
+    var dn = r.map(function (v) { return v == null ? null : Math.min(0, v); }), s200 = Core.sma(c, 200);
+    for (var i2 = 120; i2 < N; i2++) {
+      var v20 = sdOf(r, i2 - 19, i2), v100 = sdOf(r, i2 - 99, i2), d60 = sdOf(dn, i2 - 59, i2), hi = 0, gx = 0;
+      for (var k = i2 - 59; k <= i2; k++) if (c[k] > hi) hi = c[k];
+      for (var k2 = i2 - 19; k2 <= i2; k2++) if (Math.abs(r[k2]) > gx) gx = Math.abs(r[k2]);
+      var beta = 1, mv = null, mdd = 0;
+      if (mk) { var sx = 0, sy = 0, sxx = 0, sxy = 0, n = 0; for (var k3 = i2 - 59; k3 <= i2; k3++) if (mr[k3] != null && r[k3] != null) { n++; sx += mr[k3]; sy += r[k3]; sxx += mr[k3] * mr[k3]; sxy += mr[k3] * r[k3]; } if (n > 30) { var vx = sxx / n - (sx / n) * (sx / n); if (vx > 0) beta = (sxy / n - sx / n * sy / n) / vx; } mv = sdOf(mr, i2 - 19, i2); var mh = 0; for (var k4 = i2 - 59; k4 <= i2; k4++) if (mk[k4] > mh) mh = mk[k4]; if (mh && mk[i2]) mdd = Math.log(mk[i2] / mh); }
+      if (!v20 || !v100) continue;
+      out[i2] = [Math.log(v20 * 15.87), Math.log(v100 * 15.87), Math.log((d60 || v20) * 15.87 + 1e-4), Math.log(c[i2] / hi), s200[i2] ? Math.log(c[i2] / s200[i2]) : 0, Math.log(c[i2] / c[i2 - 63]), gx, Math.max(-1, Math.min(4, beta)), mv ? Math.log(mv * 15.87) : Math.log(v20 * 15.87), mdd, ctx && ctx.fear && ctx.fear[i2] != null ? ctx.fear[i2] : 0];
+    }
+    return out;
+  }
+  /* 앱: 서버가 배운 위험 기준으로 오늘 위험 확률 */
+  function riskNow(b, ctx, R) {
+    var F = riskFeat(b, ctx), x = F[F.length - 1]; if (!x) return null;
+    var l = relLogit(R.rm, x), sc = pctlQ(R.q, l), bin = Math.min(9, Math.floor(sc / 10)), cb = R.cal && R.cal.bins[bin];
+    var p = cb && cb.n ? cb.r : R.cal.all;
+    var con = R.rm.w.map(function (w, j) { var z = Math.max(-4, Math.min(4, (x[j] - R.rm.mu[j]) / R.rm.sd[j])); return { t: RISKN[j], c: w * z, z: z }; }).sort(function (a2, b2) { return Math.abs(b2.c) - Math.abs(a2.c); });
+    return { p: p, base: R.cal.all, sc: sc, con: con, X: R.X, W: R.w };
+  }
   /* ===== 시장 대비 점수: 같은 날 다른 종목들 사이 순위로 배움 (서버 학습과 앱이 같이 씀) ===== */
   var RK = [2, 3, 13, 8, 0, 4, 5, 1, 7];
   function qOf(vals, k) { var s = vals.filter(function (v) { return v != null && isFinite(v); }).sort(function (a, b) { return a - b; }); if (s.length < 20) return null; var q = []; for (var i = 0; i <= k; i++) q.push(+s[Math.round(i / k * (s.length - 1))].toPrecision(5)); return q; }
@@ -801,7 +827,7 @@ var Model = (function () {
     });
     return { ok: true, per: per, cal: M.cal };
   }
-  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, tune: tune, RK: RK, qOf: qOf, rankIn: rankIn, relX: relX, fitX: fitX, relLogit: relLogit, relBuild: relBuild, pctlQ: pctlQ, auc: auc, logit: logit, season: season, postEarn: postEarn };
+  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, tune: tune, RK: RK, qOf: qOf, rankIn: rankIn, relX: relX, fitX: fitX, relLogit: relLogit, relBuild: relBuild, riskFeat: riskFeat, riskNow: riskNow, RISKN: RISKN, pctlQ: pctlQ, auc: auc, logit: logit, season: season, postEarn: postEarn };
 })();
 </script>
 
