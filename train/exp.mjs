@@ -1,11 +1,13 @@
-/* 실험: 위험 비중 조절 방식 비교 (현금 비중 하한 50% / 75% / 100%=현금 안 늘림) */
-import { log, loadAll } from './lib.mjs';
-import { riskTable, trainRisk, backtest } from './risk.mjs';
-const { uni, usRaw, coinRaw, mkItems, MK, inIdx } = await loadAll();
-const COINS = ['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT', 'ADAUSDT', 'TRXUSDT', 'AVAXUSDT', 'LINKUSDT', 'DOTUSDT', 'LTCUSDT', 'BCHUSDT', 'XLMUSDT', 'ATOMUSDT', 'ETCUSDT', 'FILUSDT', 'NEARUSDT', 'APTUSDT', 'ARBUSDT', 'OPUSDT', 'SUIUSDT', 'INJUSDT', 'AAVEUSDT', 'UNIUSDT', 'HBARUSDT', 'ICPUSDT', 'VETUSDT', 'ALGOUSDT', 'SHIBUSDT'];
-for (const [c, items, W, X] of [['stock', mkItems(uni, usRaw, false), 4, 0.15], ['coin', mkItems(COINS, coinRaw, true), 4, 0.25]]) {
-  const tab = riskTable(items, c, MK, c === 'stock' ? inIdx : null), R = trainRisk(tab, c, W, X, { fe: '', at: '' });
-  const bt = backtest(tab, c, R, null);
-  bt.folds.forEach(f => log(c, f.from, Object.keys(f).filter(k => f[k] && f[k].cagr != null).map(k => k + ' 연' + (f[k].cagr * 100).toFixed(1) + '% 손실' + (f[k].mdd * 100).toFixed(0) + '% 샤프' + f[k].sharpe.toFixed(2)).join(' | ')));
+/* 시험: Yahoo 재무 데이터(quoteSummary)가 서버에서 받아지는지 */
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+const r0 = await fetch('https://fc.yahoo.com', { headers: { 'User-Agent': UA }, redirect: 'manual' });
+const ck = (r0.headers.getSetCookie ? r0.headers.getSetCookie() : [r0.headers.get('set-cookie')]).filter(Boolean).map(x => x.split(';')[0]).join('; ');
+console.log('cookie', r0.status, ck.slice(0, 30));
+const cr = await (await fetch('https://query2.finance.yahoo.com/v1/test/getcrumb', { headers: { 'User-Agent': UA, Cookie: ck } })).text();
+console.log('crumb', cr.slice(0, 20));
+for (const s of ['PLTR', 'AAPL', 'IREN', 'BRK-B']) {
+  const u = 'https://query2.finance.yahoo.com/v10/finance/quoteSummary/' + s + '?modules=financialData,defaultKeyStatistics,summaryDetail,earningsHistory,recommendationTrend&crumb=' + encodeURIComponent(cr);
+  const r = await fetch(u, { headers: { 'User-Agent': UA, Cookie: ck } }); const j = await r.json().catch(() => null);
+  const q = j && j.quoteSummary && j.quoteSummary.result && j.quoteSummary.result[0];
+  console.log(s, r.status, q ? JSON.stringify({ rg: q.financialData?.revenueGrowth?.raw, pm: q.financialData?.profitMargins?.raw, pe: q.summaryDetail?.trailingPE?.raw, eh: (q.earningsHistory?.history || []).map(h => [h.epsActual?.raw, h.epsEstimate?.raw]), rec: (q.recommendationTrend?.trend || [])[0] }) : JSON.stringify(j).slice(0, 200));
 }
-log('실험 끝');
