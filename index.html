@@ -849,10 +849,15 @@ var Model = (function () {
     return out;
   }
   /* 앱: 서버가 배운 위험 기준으로 오늘 위험 확률 */
+  /* 구간 가운데끼리 이어서 점수 사이 값을 계산 (같은 칸 종목도 숫자가 달라지게) */
+  function binLerp(bins, sc, get) {
+    var nb = bins.length, w = 100 / nb, t = sc / w - 0.5, i0 = Math.max(0, Math.min(nb - 1, Math.floor(t))), i1 = Math.min(nb - 1, i0 + 1), f = Math.max(0, Math.min(1, t - i0));
+    var a = get(bins[i0]), b = get(bins[i1]); if (a == null) return b; if (b == null) return a; return a + (b - a) * f;
+  }
   function riskNow(b, ctx, R) {
     var F = riskFeat(b, ctx), x = F[F.length - 1]; if (!x) return null;
-    var l = relLogit(R.rm, x), sc = pctlQ(R.q, l), bin = Math.min(9, Math.floor(sc / 10)), cb = R.cal && R.cal.bins[bin];
-    var p = cb && cb.n ? cb.r : R.cal.all;
+    var l = relLogit(R.rm, x), sc = pctlQ(R.q, l), nb = R.cal.bins.length, bin = Math.min(nb - 1, Math.floor(sc / (100 / nb)));
+    var p = binLerp(R.cal.bins, sc, function (g) { return g.n ? g.r : null; }); if (p == null) p = R.cal.all;
     var con = R.rm.w.map(function (w, j) { var z = Math.max(-4, Math.min(4, (x[j] - R.rm.mu[j]) / R.rm.sd[j])); return { t: RISKN[j], c: w * z, z: z, v: RISKV[j][z <= -1 ? 0 : z >= 1 ? 2 : 1] }; }).sort(function (a2, b2) { return Math.abs(b2.c) - Math.abs(a2.c); });
     return { p: p, base: R.cal.all, sc: sc, bin: bin, con: con, X: R.X, W: R.w };
   }
@@ -888,7 +893,7 @@ var Model = (function () {
     });
     return { ok: true, per: per, cal: M.cal };
   }
-  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, tune: tune, RK: RK, qOf: qOf, rankIn: rankIn, relX: relX, fitX: fitX, relLogit: relLogit, relBuild: relBuild, riskFeat: riskFeat, riskNow: riskNow, chartSeries: chartSeries, RISKN: RISKN, pctlQ: pctlQ, auc: auc, logit: logit, season: season, postEarn: postEarn };
+  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, tune: tune, RK: RK, qOf: qOf, rankIn: rankIn, relX: relX, fitX: fitX, relLogit: relLogit, relBuild: relBuild, riskFeat: riskFeat, riskNow: riskNow, chartSeries: chartSeries, binLerp: binLerp, RISKN: RISKN, pctlQ: pctlQ, auc: auc, logit: logit, season: season, postEarn: postEarn };
 })();
 </script>
 
@@ -1413,7 +1418,7 @@ async function loadRisk(out, net) {
 function riskHist(it, a) {
   const c = isCoin(it) ? 'coin' : 'stock', RM = MODEL && MODEL.riskM && MODEL.riskM[c]; if (!RM) return null;
   const F = Model.riskFeat(a.bars, ctxFor(it, a.bars)), m = new Map();
-  F.forEach((x, i) => { if (!x) return; const sc = Model.pctlQ(RM.q, Model.relLogit(RM.rm, x)), g = RM.cal.bins[Math.min(9, Math.floor(sc / 10))]; m.set(a.bars[i].d, g && g.r != null ? g.r / RM.cal.all : 1); });
+  F.forEach((x, i) => { if (!x) return; const sc = Model.pctlQ(RM.q, Model.relLogit(RM.rm, x)), pr = Model.binLerp(RM.cal.bins, sc, g => g.n ? g.r : null), g = { r: pr }; m.set(a.bars[i].d, g && g.r != null ? g.r / RM.cal.all : 1); });
   return m;
 }
 /* 적정 비중: 위험이 클수록 적게, 1년 순위가 높을수록 조금 더. 시장 전체 위험이 크면 현금을 늘림 */
@@ -1429,13 +1434,13 @@ function sizing() {
       return { it, rk, val, s: tilt / Math.max(0.01, rk.p), rank: c === 'stock' && m && m.rel ? m.score : null };
     }).filter(Boolean);
     const held = L.filter(x => x.val > 0), inv = held.reduce((a, x) => a + x.val, 0), cash = c === 'stock' ? usdCash() : (+S.cash.krw || 0), tot = inv + cash;
-    if (!tot) { L.forEach(x => out.it[x.it.id] = { lvl: x.rk.lvl, p: x.rk.p, base: x.rk.base, bin: x.rk.bin, rank: x.rank, c }); continue; }
+    if (!tot) { L.forEach(x => out.it[x.it.id] = { lvl: x.rk.lvl, p: x.rk.p, base: x.rk.base, bin: x.rk.bin, sc: x.rk.sc, rank: x.rank, c }); continue; }
     const avgP = inv ? held.reduce((a, x) => a + x.rk.p * x.val, 0) / inv : RM.cal.all, e = Math.max(S.cashOn !== false ? 0.5 : 1, Math.min(1, RM.cal.all / avgP)), curInv = inv / tot, tgtInv = curInv * e, sumS = held.reduce((a, x) => a + x.s, 0);
     out.g[c] = { tot, cash, inv, curCash: cash / tot, tgtCash: 1 - tgtInv, e, lvl: riskLvl(avgP, RM.cal.all), ccy: c === 'stock' ? 'usd' : 'krw' };
     L.forEach(x => {
       const cur = x.val / tot, tgt = x.val > 0 ? tgtInv * x.s / sumS : (curInv > 0 ? tgtInv : 0.2) * x.s / (sumS + x.s), diff = tgt - cur;
       const act = x.val > 0 ? (Math.abs(diff) >= Math.max(0.02, 0.25 * Math.max(cur, tgt)) ? (diff > 0 ? 'up' : 'down') : 'keep') : 'new';
-      out.it[x.it.id] = { cur, tgt, diff, amt: diff * tot, act, lvl: x.rk.lvl, p: x.rk.p, base: x.rk.base, bin: x.rk.bin, rank: x.rank, held: x.val > 0, ccy: out.g[c].ccy, c };
+      out.it[x.it.id] = { cur, tgt, diff, amt: diff * tot, act, lvl: x.rk.lvl, p: x.rk.p, base: x.rk.base, bin: x.rk.bin, sc: x.rk.sc, rank: x.rank, held: x.val > 0, ccy: out.g[c].ccy, c };
     });
   }
   return out;
@@ -1654,7 +1659,11 @@ function scoreAlerts() {
 }
 const ACT = { up: '늘리기', down: '줄이기', keep: '유지', new: '후보' };
 /* 과거 비슷한 상태(위험 점수 구간)였던 종목들이 실제로 어떻게 됐나 */
-function outOf(z) { const RM = z && MODEL && MODEL.riskM && MODEL.riskM[z.c], O = RM && RM.out; if (!O || z.bin == null) return null; const b = O.bins[z.bin]; return b && (b.m1 || b.m12) ? { m1: b.m1, m12: b.m12, all: O.all } : null; }
+function outOf(z) {
+  const RM = z && MODEL && MODEL.riskM && MODEL.riskM[z.c], O = RM && RM.out; if (!O || z.sc == null) return null;
+  const L = k => { const b = O.bins[Math.min(O.bins.length - 1, Math.floor(z.sc / (100 / O.bins.length)))][k]; if (!b) return null; const f = n2 => Model.binLerp(O.bins, z.sc, g => g[k] ? g[k][n2] : null); return { n: b.n, up: f('up'), med: f('med'), lo: f('lo'), hi: f('hi') }; };
+  const m1 = L('m1'), m12 = L('m12'); return m1 || m12 ? { m1, m12, all: O.all } : null;
+}
 const upP = o => o ? Math.round(o.up * 100) + '%' : '-';
 const sgn = v => (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
 const moneyOf = (v, ccy) => ccy === 'krw' ? won(Math.abs(v)) : '$' + Math.round(Math.abs(v)).toLocaleString('en-US');
@@ -1708,10 +1717,6 @@ function sumTab(it, a) {
   } else h += '<p class="cap">기록을 계산하는 중이에요. 다음 학습 뒤에 나와요.</p>';
   h += '<div class="ocr"><span class="t">크게 빠짐</span><b>' + pP(z.p) + '</b><span class="d">한 달 안에 ' + X + '% 넘게<br><small>보통 ' + (coin ? '코인' : '종목') + ' ' + pP(z.base) + '</small></span></div>';
   h += '<p class="cap" style="margin:10px 0 0">예측이 아니라, 위험 점수가 비슷했던 ' + (coin ? '코인' : '종목') + '들의 실제 기록이에요. 중간에 사라진 종목은 빠져 있어서 실제보다 조금 좋게 나올 수 있어요.</p></div>';
-  const L = [];
-  if (z.tgt != null) L.push(kv('비중 참고', z.held ? '지금 ' + Math.round(z.cur * 100) + '% · 출렁임 맞춘 비중 ' + Math.round(z.tgt * 100) + '%' : '담는다면 ' + Math.round(z.tgt * 100) + '%까지'));
-  if (z.rank != null) L.push(kv('1년 순위', (z.rank >= 50 ? '상위 ' + Math.max(1, 100 - z.rank) : '하위 ' + Math.max(1, z.rank)) + '% · 참고만'));
-  if (L.length) h += '<div class="box">' + L.join('') + '</div>';
   const yrs = (a.bars ? a.bars.length : 0) / (coin ? 365 : 252);
   if (yrs < 1.5) h += '<p class="warn" style="margin:0 16px 12px">기록이 약 ' + (Math.round(yrs * 10) / 10) + '년뿐이라 덜 정확해요.</p>';
   return h + scoreBox(it, a) + holdBox(it, a, null);
@@ -1722,15 +1727,8 @@ function whyTab(it, a) {
   if (!z || !rk) return '<div class="dir"><p>위험을 계산하고 있어요.</p></div>' + csBox(it, a) + bizBox(it);
   const RM = MODEL.riskM[z.c], X = Math.round(RM.X * 100);
   let h = '<div class="box"><h3>위험을 움직인 것<span>영향 큰 순</span></h3><ul class="fac">' + rk.con.slice(0, 5).map(c => '<li><span class="a ' + (c.c >= 0 ? 'up' : 'dn') + '">' + (c.c >= 0 ? '▲' : '▼') + '</span><span class="t">' + esc(c.t) + '</span><span class="v">' + esc(c.v || '') + '</span></li>').join('') + '</ul><p class="cap">▲ 위험을 올림 · ▼ 위험을 내림 · 오른쪽은 지금 상태</p></div>';
-  const bs = btSum(z.c);
-  if (bs) h += '<div class="box"><h3>이 방식이 맞았나<span>' + esc(bs.from.slice(0, 4)) + '-' + esc(bs.to.slice(0, 4)) + '</span></h3><div class="scroll"><table><thead><tr><th></th><th>그냥 들고 있기</th><th>적정 비중대로</th></tr></thead><tbody>'
-    + '<tr><td>1년 수익</td><td>' + (bs.ew.cagr * 100).toFixed(1) + '%</td><td>' + (bs.rk.cagr * 100).toFixed(1) + '%</td></tr>'
-    + '<tr><td>가장 큰 손실</td><td class="dn">' + pct(bs.ew.mdd, 0) + '</td><td class="dn">' + pct(bs.rk.mdd, 0) + '</td></tr>'
-    + '<tr><td>흔들림 대비 수익</td><td>' + bs.ew.sharpe.toFixed(2) + '</td><td>' + bs.rk.sharpe.toFixed(2) + '</td></tr></tbody></table></div>'
-    + '<p class="cap">' + (z.c === 'stock' ? '미국 주식' : '코인') + ' ' + bs.K + '종목 묶음 300개를 무작위로 만들어 매달 적정 비중대로 다시 맞췄을 때예요. 기간마다 그 전 기록으로만 배워서 시험했어요' + (z.c === 'stock' ? ' (그때 S&P 500에 있던 종목만)' : '') + '. 흔들림 대비 수익은 클수록 좋아요.</p>'
-    + '<details><summary class="cap">기간별로 보기</summary><div class="scroll"><table><thead><tr><th>기간</th><th>그냥 들고 있기</th><th>적정 비중대로</th></tr></thead><tbody>' + bs.folds.map(f => '<tr><td>' + esc(f.from.slice(0, 4)) + '-' + esc(f.to.slice(2, 4)) + '</td><td>' + (f.EW.cagr * 100).toFixed(0) + '% / ' + pct(f.EW.mdd, 0) + '</td><td>' + (f[bs.key].cagr * 100).toFixed(0) + '% / ' + pct(f[bs.key].mdd, 0) + '</td></tr>').join('') + '</tbody></table></div><p class="cap">1년 수익 / 가장 큰 손실</p></details></div>';
   const fo = RM.cal.folds || [], tp = fo.filter(f => f.top != null);
-  if (tp.length) h += '<div class="box"><h3>위험 계산이 맞았나</h3>' + kv('위험 높게 본 종목 (상위 20%)', X + '% 넘게 빠짐 ' + pP(tp.reduce((a2, f) => a2 + f.top, 0) / tp.length)) + kv('위험 낮게 본 종목 (하위 20%)', pP(tp.reduce((a2, f) => a2 + f.bot, 0) / tp.length)) + kv('평소', pP(RM.cal.all)) + '<p class="cap">' + fo.length + '번 시험 평균 · 맞히는 정도 ' + fo.map(f => f.auc.toFixed(2)).join(', ') + ' (0.5 찍기, 1 완벽)</p></div>';
+  if (tp.length) { const tA = tp.reduce((a2, f) => a2 + f.top, 0) / tp.length, bA = tp.reduce((a2, f) => a2 + f.bot, 0) / tp.length; h += '<div class="box"><h3>위험 계산이 맞았나</h3>' + kv('위험 높게 본 종목', pP(tA) + '가 빠짐') + kv('위험 낮게 본 종목', pP(bA) + '가 빠짐') + kv('보통 종목', pP(RM.cal.all) + '가 빠짐') + '<p class="cap">한 달 안에 ' + X + '% 넘게 빠진 비율이에요. 위험 높게 본 종목이 낮게 본 종목보다 ' + (bA > 0 ? Math.round(tA / bA) + '배' : '훨씬') + ' 자주 빠졌어요. 매번 그 전 기록으로만 계산해서 ' + tp.length + '번 시험한 평균이에요.</p></div>'; }
   return h + csBox(it, a) + bizBox(it);
 }
 function holdBox(it, a, dr) {
@@ -1771,7 +1769,7 @@ function scoreBox(it, a) {
   if (!bz && !cs && !ne) return '';
   let h = '<div class="box"><h3>점수<button class="tb" data-go="more">자세히</button></h3>';
   if (bz) h += kv('기업 점수', '<b class="' + scCls(bz.bz.score) + '">' + bz.bz.score + '</b>' + (bz.avg != null ? ' · 평균 ' + Math.round(bz.avg) + ' ' + vsAvg(bz.bz.score, bz.avg) : ''));
-  if (cs) h += kv('차트 점수', '<b class="' + scCls(cs.score) + '">' + cs.score + '</b>' + (t && t.b.m12 ? ' · 이 점수대 1년 뒤 ' + upP(t.b.m12) + ' 오름' : ''));
+  if (cs) h += kv('차트 점수', '<b class="' + scCls(cs.score) + '">' + cs.score + '</b>' + (t && t.b.m12 && csWorks(t.T) ? ' · 이 점수대 1년 뒤 ' + upP(t.b.m12) + ' 오름' : ''));
   if (bz && cs) h += kv('종합', '<b class="' + scCls(Math.round((bz.bz.score + cs.score) / 2)) + '">' + Math.round((bz.bz.score + cs.score) / 2) + '</b> <small class="sub">기업·차트 반반</small>');
   if (t && !csWorks(t.T)) h += '<p class="cap" style="margin:4px 0 0">차트 점수는 과거 시험에서 앞으로 오를지와 거의 관계가 없었어요. 지금 차트 모양 참고용이에요.</p>';
   return h + (ne ? kv('다음 실적 발표', esc(ne)) : '') + '</div>';
@@ -1781,8 +1779,9 @@ function csBox(it, a) {
   const T = MODEL && MODEL.chartT && MODEL.chartT[isCoin(it) ? 'coin' : 'stock'];
   let h = '<div class="box"><h3>차트 점수 <b class="' + scCls(z.score) + '">' + z.score + '</b><span>100점 만점</span></h3>';
   h += z.parts.map(x => '<div class="kv2"><span>' + x.t + ' · ' + x.pt + '/' + x.max + '</span><b>' + esc(x.v) + '</b></div>').join('');
-  if (T) {
-    const ok = csWorks(T), all = T.all.m12;
+  if (T && !csWorks(T)) h += '<p class="cap" style="margin-top:10px">과거 시험(' + (isCoin(it) ? '2020' : '2014') + '년부터)에서 점수가 높든 낮든 1년 뒤 오른 비율이 ' + upP(T.all.m12) + ' 안팎으로 비슷했어요. 지금 차트 모양을 숫자로 요약한 참고용이에요.</p>';
+  else if (T) {
+    const ok = true, all = T.all.m12;
     h += '<p class="sub" style="margin-top:12px">과거에 이 점수였던 ' + (isCoin(it) ? '코인' : '종목') + '들 (' + (isCoin(it) ? '2020' : '2014') + '년부터)</p><table class="bt"><tr><th>점수</th><th>1년 뒤 오른 비율</th><th>다른 종목보다 나음</th></tr>'
       + T.bins.map(b => '<tr' + (z.score >= b.lo && z.score <= b.hi ? ' class="me"' : '') + '><td>' + b.lo + '-' + b.hi + '</td><td>' + upP(b.m12) + (b.m12 ? ' · ' + sgn(b.m12.med) : '') + '</td><td>' + (b.beat12 != null ? Math.round(b.beat12 * 100) + '%' : '-') + '</td></tr>').join('')
       + '<tr><td>전체</td><td>' + upP(all) + (all ? ' · ' + sgn(all.med) : '') + '</td><td>50%</td></tr></table>'
@@ -1836,14 +1835,11 @@ function chartTab(it, a) {
 /* ④ 더보기 탭 */
 function moreTab(it, a) {
   let h = '';
-  if (MODEL && MODEL.ok && !isCoin(it) && (MODEL.cls.stock || {}).rel) h += dataSection(it, a, MODEL.cls.stock);
   if (it.src === 'us' || it.src === 'csv') {
     const ds = parseDates(S.earn[it.id]), ne = nextEarn(it.id);
     h += '<div class="box"><h3>실적 발표일<span>' + (ne ? '다음 ' + esc(ne) : '없음') + '</span></h3><details><summary>날짜 보기·고치기 (' + ds.length + '개)</summary><div class="panel" style="padding:8px 0 0"><label>한 줄에 하나씩 (예: 2027-02-04)'
       + '<textarea id="iEarn" rows="6">' + esc(ds.join('\n')) + '</textarea></label><button class="btn pri" id="bEarn">저장</button><p class="cap">Finnhub 키가 있으면 자동으로도 받아요.</p></div></details></div>';
   }
-  h += ruleSection(it, a);
-  h += '<div id="verify"></div>';
   h += '<button class="btn wide del" id="bDel">관심종목에서 빼기</button>';
   return h;
 }
@@ -2152,7 +2148,7 @@ function tcDraw() {
   if (on.tl && N >= 40) {
     const lt = v => Math.log(v);
     [[trendLine(Ll.map(lt), pvL, false), TL_S, '지지 빗각'], [trendLine(Hh.map(lt), pvH, true), TL_R, '저항 빗각']].forEach(([t, c2, nm]) => {
-      if (!t) return; const at = i => Math.exp(t.y0 + t.m * (i - t.a)), ve = at(N - 1); if (ve < lo2 * 0.85 || ve > hi2 * 1.15) return;
+      if (!t) return; const at = i => Math.exp(t.y0 + t.m * (i - t.a)), ve = at(N - 1); if (ve > V[N - 1].c * 1.35 || ve < V[N - 1].c / 1.35) return;
       g.strokeStyle = c2; g.lineWidth = 1.6; g.beginPath(); g.moveTo(X(t.a), Y(at(t.a))); g.lineTo(X(N - 1), Y(ve)); g.stroke(); g.lineWidth = 1;
       [t.a, t.b].forEach(i => { g.fillStyle = c2; g.beginPath(); g.arc(X(i), Y(at(i)), 3, 0, 7); g.fill(); });
       lbl(Y(ve), nm + ' ' + fmtA(ve), c2);
@@ -2248,7 +2244,8 @@ function lwBuild(box) {
   /* 빗각·지지저항은 지금 고른 기간 안에서 찾음 */
   const win = S.range ? Math.min(n, S.range) : n, from = n - win, V = b.slice(from), Hh = V.map(x => x.h), Ll = V.map(x => x.l), kk = Math.max(3, Math.round(win / 30)), pvH = pivotsOf(Hh, kk, true), pvL = pivotsOf(Ll, kk, false), lt = v => Math.log(v);
   if (on.tl && win >= 40) [[trendLine(Ll.map(lt), pvL, false), TL_S, '지지 빗각'], [trendLine(Hh.map(lt), pvH, true), TL_R, '저항 빗각']].forEach(([t, c2, nm]) => {
-    if (!t) return; const at = i => Math.exp(t.y0 + t.m * (i - t.a)), s2 = ch.addSeries(L.LineSeries, { color: c2, lineWidth: 2, lastValueVisible: true, priceLineVisible: false, title: nm, crosshairMarkerVisible: false });
+    if (!t) return; const at = i => Math.exp(t.y0 + t.m * (i - t.a)), lc = V[win - 1].c, ve = at(win - 1); if (ve > lc * 1.35 || ve < lc / 1.35) return;
+    const s2 = ch.addSeries(L.LineSeries, { color: c2, lineWidth: 2, lastValueVisible: true, priceLineVisible: false, title: nm, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
     s2.setData([{ time: V[t.a].d, value: at(t.a) }, { time: V[t.b].d, value: at(t.b) }, { time: V[win - 1].d, value: at(win - 1) }].filter((x, i, A) => !i || x.time > A[i - 1].time));
   });
   if (on.sr) srLevels(Hh, Ll, pvH, pvL, V[win - 1].c).forEach(s2 => cs.createPriceLine({ price: s2.v, color: s2.t === '저항' ? TL_R : TL_S, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: s2.t + ' ' + s2.n + '번' }));

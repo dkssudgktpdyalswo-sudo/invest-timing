@@ -42,13 +42,13 @@ const FOLDS_C = [['2020-01-01', '2021-12-31'], ['2022-01-01', '2023-12-31'], ['2
 export function trainRisk(tab, cls, W, X, meta) {
   const dpw = cls === 'stock' ? 5 : 7, H = Math.round(W * dpw), rows = rowsFor(tab, H, X, cls), FOLDS = cls === 'stock' ? FOLDS_S : FOLDS_C;
   if (rows.length < 5000) return null;
-  const bins = Array.from({ length: 10 }, () => ({ n: 0, w: 0 })), folds = [], fm = [], O = Array.from({ length: 10 }, () => ({ a: [], b: [], y: [] })), OA = { a: [], b: [], y: [] };
+  const NB = 20, bins = Array.from({ length: NB }, () => ({ n: 0, w: 0 })), folds = [], fm = [], O = Array.from({ length: NB }, () => ({ a: [], b: [], y: [] })), OA = { a: [], b: [], y: [] };
   for (const [a, b] of FOLDS) {
     const cut = new Date(Date.parse(a) - H * 1.6 * 864e5).toISOString().slice(0, 10), tr = rows.filter(r => r.d < cut), te = rows.filter(r => r.d >= a && r.d <= b);
     if (tr.length < 3000 || te.length < 800) continue;
     const m = Model.fitX(tr.map(r => r.x), tr.map(r => r.y), 0.01), q = quants(tr.map(r => Model.relLogit(m, r.x))), pr = [];
     let tn = 0, tw = 0, bn = 0, bw = 0;
-    const sc = te.map(r => { const l = Model.relLogit(m, r.x), s = Model.pctlQ(q, l); const bi = Math.min(9, Math.floor(s / 10)), g = bins[bi]; g.n++; g.w += r.y; O[bi].a.push(r.f1); O[bi].b.push(r.f12); O[bi].y.push(r.y); OA.a.push(r.f1); OA.b.push(r.f12); OA.y.push(r.y); pr.push([l, r.y]); return s; });
+    const sc = te.map(r => { const l = Model.relLogit(m, r.x), s = Model.pctlQ(q, l); const bi = Math.min(NB - 1, Math.floor(s / (100 / NB))), g = bins[bi]; g.n++; g.w += r.y; O[bi].a.push(r.f1); O[bi].b.push(r.f12); O[bi].y.push(r.y); OA.a.push(r.f1); OA.b.push(r.f12); OA.y.push(r.y); pr.push([l, r.y]); return s; });
     te.forEach((r, k) => { if (sc[k] >= 80) { tn++; tw += r.y; } if (sc[k] < 20) { bn++; bw += r.y; } });
     folds.push({ from: te[0].d, to: te.reduce((m2, r) => r.d > m2 ? r.d : m2, ''), auc: +Model.auc(pr).toFixed(3), all: +(te.reduce((s2, r) => s2 + r.y, 0) / te.length).toFixed(4), top: tn ? +(tw / tn).toFixed(4) : null, bot: bn ? +(bw / bn).toFixed(4) : null });
     fm.push({ a, b, m, base: tr.reduce((s2, r) => s2 + r.y, 0) / tr.length });
