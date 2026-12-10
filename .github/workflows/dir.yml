@@ -24,6 +24,8 @@ jobs:
           key: data-none
           restore-keys: data-
       - name: test
+        env:
+          SEC_EMAIL: ${{ secrets.SEC_EMAIL }}
         run: node --max-old-space-size=6144 train/dir.mjs 2>&1 | tee dir_log.txt
       - name: publish
         if: always()

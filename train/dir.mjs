@@ -8,7 +8,7 @@ import { log, OUT, loadAll } from './lib.mjs';
 
 const ROOT = process.cwd(), DATA = path.join(ROOT, '.data', 'sec');
 fs.mkdirSync(DATA, { recursive: true });
-const UA_SEC = 'invest-timing research dkssudgktpdyalswo-sudo@users.noreply.github.com';
+const UA_SEC = 'invest-timing research ' + (process.env.SEC_EMAIL || 'dkssudgktpdyalswo-sudo@users.noreply.github.com');
 const UA_Y = 'Mozilla/5.0 (invest-timing trainer)';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function get(u, ua, tries = 4) {
@@ -139,7 +139,9 @@ async function main() {
   log('시험 날짜', SD.length, SD[0], '-', SD[SD.length - 1]);
 
   /* SEC 번호 */
-  const tk = await get('https://www.sec.gov/files/company_tickers.json', UA_SEC), CIK = {};
+  /* SEC가 막히면 재무·발표일 항목 없이 주가 항목만 시험 */
+  let tk = null; const CIK = {};
+  try { tk = await get('https://www.sec.gov/files/company_tickers.json', UA_SEC); } catch (e) { log('SEC 목록 실패 → 재무 항목 빼고 진행', e.message); }
   Object.values(tk || {}).forEach(x => { CIK[x.ticker.toUpperCase()] = x.cik_str; });
   const SEC = {}, SPL = {}; let nOk = 0;
   await pool(uni.map((u, k) => ({ u, k })), 4, async ({ u, k }) => {
