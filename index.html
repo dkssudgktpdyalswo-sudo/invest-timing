@@ -794,6 +794,44 @@ var Model = (function () {
   var RISKN = ['최근 1달 흔들림', '최근 5달 흔들림', '내릴 때 흔들림', '최근 고점 대비 하락', '200일 평균과 거리', '최근 3달 흐름', '하루 최대 변동', '시장 따라 움직이는 정도', '시장 흔들림', '시장 고점 대비 하락', '공포 지수'];
   var RISKV = [['작음', '보통', '큼'], ['작음', '보통', '큼'], ['작음', '보통', '큼'], ['많이 빠짐', '조금 빠짐', '고점 근처'], ['아래', '근처', '위'], ['내림', '보통', '오름'], ['작음', '보통', '큼'], ['작음', '보통', '큼'], ['작음', '보통', '큼'], ['많이 빠짐', '조금 빠짐', '고점 근처'], ['낮음', '보통', '높음']];
   function sdOf(a, i0, i1) { var n = 0, m = 0, q = 0; for (var k = i0; k <= i1; k++) { var v = a[k]; if (v == null) continue; n++; var d = v - m; m += d / n; q += d * (v - m); } return n > 5 ? Math.sqrt(q / (n - 1)) : null; }
+  /* ===== 차트 점수 (0-100): 정해진 규칙, 학습 없음. 그날까지의 가격만 씀 ===== */
+  var CSP = [['이평선 배열', 25], ['장기 추세 (200일선)', 15], ['빗각 (저점 흐름)', 15], ['1년 최고가와 거리', 15], ['RSI', 10], ['MACD', 10], ['거래량 (오른 날 vs 내린 날)', 10]];
+  function chartSeries(b) {
+    var n = b.length, c = b.map(function (x) { return x.c; }), out = new Array(n);
+    function sma(p) { var o = new Array(n), s = 0; for (var i = 0; i < n; i++) { s += c[i]; if (i >= p) s -= c[i - p]; o[i] = i >= p - 1 ? s / p : null; } return o; }
+    function ema(a, p) { var o = new Array(n), k = 2 / (p + 1), e = null, m = 0; for (var i = 0; i < n; i++) { if (a[i] == null) { o[i] = null; continue; } e = e == null ? a[i] : a[i] * k + e * (1 - k); m++; o[i] = m >= p ? e : null; } return o; }
+    var m5 = sma(5), m20 = sma(20), m60 = sma(60), m120 = sma(120), m200 = sma(200), e12 = ema(c, 12), e26 = ema(c, 26);
+    var mac = c.map(function (_, i) { return e12[i] != null && e26[i] != null ? e12[i] - e26[i] : null; }), sig = ema(mac, 9);
+    var rsi = new Array(n), g = 0, l = 0; rsi[0] = null;
+    for (var i = 1; i < n; i++) { var d = c[i] - c[i - 1], u = d > 0 ? d : 0, w = d < 0 ? -d : 0; if (i <= 14) { g += u / 14; l += w / 14; rsi[i] = i === 14 ? (l ? 100 - 100 / (1 + g / l) : 100) : null; } else { g = (g * 13 + u) / 14; l = (l * 13 + w) / 14; rsi[i] = l ? 100 - 100 / (1 + g / l) : 100; } }
+    var K = 5, piv = [], hq = [];
+    for (var i = 0; i < n; i++) {
+      /* 저점 꼭짓점: 앞뒤 5일보다 낮은 날 (5일 뒤에야 확정) */
+      var j = i - K; if (j >= K) { var ok = true; for (var t = j - K; t <= i && ok; t++) if (t !== j && b[t].l < b[j].l) ok = false; if (ok) piv.push(j); }
+      while (hq.length && c[hq[hq.length - 1]] <= c[i]) hq.pop(); hq.push(i); while (hq[0] <= i - 252) hq.shift();
+      if (i < 200 || m200[i] == null || sig[i] == null || rsi[i] == null) { out[i] = null; continue; }
+      var p = [], ma = [c[i], m5[i], m20[i], m60[i], m120[i]], ord = 0; for (var k2 = 0; k2 < 4; k2++) if (ma[k2] > ma[k2 + 1]) ord++;
+      p.push([Math.round(25 * ord / 4), ord === 4 ? '정배열' : ord === 0 ? '역배열' : '섞임 (' + ord + '/4)']);
+      var sl = m200[i] / m200[i - 20] - 1;
+      p.push([c[i] > m200[i] ? (sl > 0 ? 15 : 10) : (sl > 0 ? 5 : 0), (c[i] > m200[i] ? '200일선 위' : '200일선 아래') + ' · 선이 ' + (sl > 0 ? '오르는 중' : '내리는 중')]);
+      var q = piv.filter(function (x) { return x >= i - 250; }).slice(-2), tv;
+      if (q.length < 2) tv = [7, '저점이 부족'];
+      else { var a = q[0], bb = q[1], la = b[a].l, lb = b[bb].l, ln = la + (lb - la) * (i - a) / (bb - a);
+        tv = lb > la ? (c[i] >= ln ? [15, '저점이 높아지는 중 · 빗각 위'] : [3, '오르던 빗각을 깨고 내려옴']) : (c[i] >= lb ? [6, '저점이 낮아졌다 반등'] : [0, '저점이 낮아지는 중']); }
+      p.push(tv);
+      var dd = c[i] / c[hq[0]];
+      p.push([dd >= 0.95 ? 15 : dd >= 0.85 ? 10 : dd >= 0.7 ? 5 : 0, '최고가보다 ' + Math.round((1 - dd) * 100) + '% 아래']);
+      var r = rsi[i];
+      p.push([r > 80 ? 2 : r > 70 ? 5 : r >= 50 ? 10 : r >= 40 ? 6 : 3, Math.round(r) + (r > 70 ? ' · 과열' : r < 30 ? ' · 침체' : r >= 50 ? ' · 힘 있음' : ' · 약함')]);
+      p.push([mac[i] > sig[i] ? (mac[i] > 0 ? 10 : 6) : (mac[i] > 0 ? 4 : 0), (mac[i] > sig[i] ? '신호선 위' : '신호선 아래') + ' · ' + (mac[i] > 0 ? '0 위' : '0 아래')]);
+      var vu = 0, vd = 0; for (var t2 = i - 19; t2 <= i; t2++) { var dv = b[t2].v || 0; if (c[t2] > c[t2 - 1]) vu += dv; else if (c[t2] < c[t2 - 1]) vd += dv; }
+      var vr = vd ? vu / vd : vu ? 9 : 1;
+      p.push([vr > 1.3 ? 10 : vr > 1 ? 6 : vr > 0.77 ? 3 : 0, vu + vd ? '오른 날 거래량이 내린 날의 ' + vr.toFixed(1) + '배' : '거래량 없음']);
+      var sc = 0; p.forEach(function (x) { sc += x[0]; });
+      out[i] = { score: sc, parts: p.map(function (x, k3) { return { t: CSP[k3][0], max: CSP[k3][1], pt: x[0], v: x[1] }; }) };
+    }
+    return out;
+  }
   function riskFeat(b, ctx) {
     var N = b.length, c = b.map(function (x) { return x.c; }), r = new Array(N).fill(null), mr = new Array(N).fill(null), mk = ctx && ctx.mk, out = new Array(N).fill(null);
     for (var i = 1; i < N; i++) { r[i] = Math.log(c[i] / c[i - 1]); if (mk && mk[i] != null && mk[i - 1] != null) mr[i] = Math.log(mk[i] / mk[i - 1]); }
@@ -849,7 +887,7 @@ var Model = (function () {
     });
     return { ok: true, per: per, cal: M.cal };
   }
-  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, tune: tune, RK: RK, qOf: qOf, rankIn: rankIn, relX: relX, fitX: fitX, relLogit: relLogit, relBuild: relBuild, riskFeat: riskFeat, riskNow: riskNow, RISKN: RISKN, pctlQ: pctlQ, auc: auc, logit: logit, season: season, postEarn: postEarn };
+  return { FE: FE, GROUPS: GROUPS, feats: feats, fit: fit, build: build, tune: tune, RK: RK, qOf: qOf, rankIn: rankIn, relX: relX, fitX: fitX, relLogit: relLogit, relBuild: relBuild, riskFeat: riskFeat, riskNow: riskNow, chartSeries: chartSeries, RISKN: RISKN, pctlQ: pctlQ, auc: auc, logit: logit, season: season, postEarn: postEarn };
 })();
 </script>
 

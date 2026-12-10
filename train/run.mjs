@@ -5,6 +5,7 @@ import { Model, WEEKS, log, T0, OUT, ONLY, COINS, loadAll } from './lib.mjs';
 import { Ctx } from './lib.mjs';
 import { riskTable, trainRisk, backtest } from './risk.mjs';
 import { fetchBiz } from './biz.mjs';
+import { chartTest } from './chart.mjs';
 /* 시장 대비 점수: 같은 날 종목들 사이 순위 → H일 뒤 나스닥(QQQ)보다 더 올랐는지 */
 function spear(a, b) { const r = v => { const o = v.map((x, i) => [x, i]).sort((p, q) => p[0] - q[0]), out = new Array(v.length); o.forEach((x, k) => out[x[1]] = k); return out; }; const ra = r(a), rb = r(b), n = a.length, m = (n - 1) / 2; let s = 0, sa = 0, sb = 0; for (let i = 0; i < n; i++) { s += (ra[i] - m) * (rb[i] - m); sa += (ra[i] - m) ** 2; sb += (rb[i] - m) ** 2; } return sa && sb ? s / Math.sqrt(sa * sb) : 0; }
 function quants(ls) { const s = ls.slice().sort((a, b) => a - b), q = []; for (let k = 0; k <= 100; k++) q.push(+s[Math.round(k / 100 * (s.length - 1))].toPrecision(6)); return q; }
@@ -94,6 +95,7 @@ async function main() {
   for (const [c, items] of classes) {
     if (process.env.SKIP_RISK) break;
     const tab = riskTable(items, c, MK, c === 'stock' ? inIdx : null), best = { s: -9 }, bts = [];
+    try { fs.writeFileSync(path.join(OUT, 'chart_' + c + '.json'), JSON.stringify(chartTest(tab, c))); } catch (e) { log('차트 점수 실패', e.message); }
     for (const [W, X] of c === 'stock' ? [[4, 0.15], [13, 0.2]] : [[4, 0.25], [13, 0.35]]) {
       const R = trainRisk(tab, c, W, X, { fe: index.fe, at: index.at }); if (!R) continue;
       fs.writeFileSync(path.join(OUT, 'risk_' + c + '_' + W + '.json'), JSON.stringify(R.out));
