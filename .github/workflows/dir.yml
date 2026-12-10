@@ -1,0 +1,35 @@
+name: direction-test
+on:
+  workflow_dispatch:
+  push:
+    branches: [dir-test]
+    paths: ['train/dir.mjs', '.github/workflows/dir.yml']
+permissions:
+  contents: write
+concurrency:
+  group: dir
+  cancel-in-progress: true
+jobs:
+  dir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/cache/restore@v4
+        with:
+          path: .data
+          key: data-none
+          restore-keys: data-
+      - name: test
+        run: node --max-old-space-size=6144 train/dir.mjs 2>&1 | tee dir_log.txt
+      - name: publish
+        if: always()
+        run: |
+          mkdir -p pub && cp dir_log.txt pub/ 2>/dev/null; cp out/dir_test.json pub/ 2>/dev/null; cd pub
+          git init -q -b dirtest-out
+          git add .
+          git -c user.name=trainer -c user.email=trainer@users.noreply.github.com commit -qm "dir test $(date -u +%F)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" dirtest-out
