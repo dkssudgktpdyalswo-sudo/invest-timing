@@ -69,13 +69,15 @@ export function backtest(tab, cls, R, relOOS) {
     if (dates.length < 6) continue;
     const pool = tab.T.filter(s => { return dates.filter(d => { const o = s.mp.get(d); return o && o.i + step < s.c.length; }).length >= dates.length * 0.9; });
     if (pool.length < K * 2) continue;
-    const acc = { EW: [], VOL: [], RISK: [], RANK: [] };
+    const VAR = [0.5, 0.75, 1], acc = { EW: [], VOL: [], RISK: [], RANK: [] }; VAR.forEach(v => acc['F' + v * 100] = []);
     for (let p = 0; p < NP; p++) {
       const pick = []; const used = new Set(); while (pick.length < K) { const s = pool[Math.floor(rand() * pool.length)]; if (!used.has(s.sym)) { used.add(s.sym); pick.push(s); } }
-      const R4 = { EW: [], VOL: [], RISK: [], RANK: [] };
+      const R4 = { EW: [], VOL: [], RISK: [], RANK: [] }; VAR.forEach(v => R4['F' + v * 100] = []);
       for (const d of dates) {
         const L = pick.map(s => { const o = s.mp.get(d); if (!o || o.i + step >= s.c.length) return null; return { s, f: s.c[o.i + step] / s.c[o.i] - 1, p: sig(Model.relLogit(f.m, o.x)), v: Math.exp(o.x[0]), rk: relOOS ? relOOS.get(s.sym + '|' + d) : null }; }).filter(Boolean);
         if (!L.length) { Object.keys(R4).forEach(k => R4[k].push(0)); continue; }
+        const wts = L.map(x => 1 / Math.max(0.01, x.p)), wsum = wts.reduce((a, b) => a + b, 0), pmv = L.reduce((a, x) => a + x.p, 0) / L.length, raw = L.reduce((a, x, k) => a + x.f * wts[k] / wsum, 0);
+        VAR.forEach(v => R4['F' + v * 100].push(Math.max(v, Math.min(1, f.base / pmv)) * raw));
         const ew = L.reduce((a, x) => a + x.f, 0) / L.length;
         const iv = L.map(x => 1 / x.v), ivs = iv.reduce((a, b) => a + b, 0), vol = L.reduce((a, x, k) => a + x.f * iv[k] / ivs, 0);
         const pr = L.map(x => 1 / Math.max(0.01, x.p)), prs = pr.reduce((a, b) => a + b, 0), pm = L.reduce((a, x) => a + x.p, 0) / L.length, ex = Math.max(0.5, Math.min(1, f.base / pm));
