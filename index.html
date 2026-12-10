@@ -182,6 +182,7 @@ button.card.acct{display:block;width:100%;text-align:left;border:1px solid var(-
 .okb{background:var(--card);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px;color:#2fa866;font-weight:500}.view .okb{background:var(--bg)}
 .tb.lk{color:var(--ink);padding:0}.kv .chip{margin-left:2px}
 #iRz{min-height:44px}
+table.bt tr.me td{font-weight:700;color:var(--ink)}
 .oc .l1{display:block;margin-bottom:6px}.ocr{display:grid;grid-template-columns:64px 74px 1fr;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.ocr:first-of-type{border-top:0}.ocr .t{font-size:14px;color:var(--sub)}.ocr b{font-size:26px;font-weight:700}.ocr .d{font-size:13px;line-height:1.35}.ocr small{color:var(--sub);font-size:12px}
 .tcb{padding-top:12px}.tinfo{min-height:62px;margin-bottom:8px}.tinfo .ti1{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.tinfo .ti1 b{font-size:20px}.tinfo .tid{margin-left:auto;font-size:12px;color:var(--sub)}.tinfo .ti2{font-size:12px;color:var(--sub);margin-top:2px}
 .tfig{height:clamp(320px,62vw,460px);touch-action:pan-y}.tfig.wsub{height:clamp(380px,78vw,540px)}.tfig canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -1400,6 +1401,7 @@ const LVL = { lo: '낮음', mid: '보통', hi: '높음' };
 async function loadRisk(out, net) {
   out.risk = {}; out.bt = {}; out.riskM = {};
   out.biz = await remoteFile('biz', j => j && j.s && Array.isArray(j.q), net);
+  out.chartT = { stock: await remoteFile('chart_stock', j => j && j.bins, net), coin: await remoteFile('chart_coin', j => j && j.bins, net) };
   for (const c of ['stock', 'coin']) {
     const bt = await remoteFile('backtest_' + c, j => j && Array.isArray(j.runs), net), W = bt && bt.use ? bt.use : 4;
     const RM = await remoteFile('risk_' + c + '_' + W, j => j && j.v === 5 && j.kind === 'risk' && j.rm && j.cal, net);
@@ -1712,12 +1714,12 @@ function sumTab(it, a) {
   if (L.length) h += '<div class="box">' + L.join('') + '</div>';
   const yrs = (a.bars ? a.bars.length : 0) / (coin ? 365 : 252);
   if (yrs < 1.5) h += '<p class="warn" style="margin:0 16px 12px">기록이 약 ' + (Math.round(yrs * 10) / 10) + '년뿐이라 덜 정확해요.</p>';
-  return h + holdBox(it, a, null) + bizMini(it);
+  return h + scoreBox(it, a) + holdBox(it, a, null);
 }
 /* ② 근거 탭 */
 function whyTab(it, a) {
   const Z = sizing(), z = Z.it[it.id], rk = MODEL && MODEL.risk && MODEL.risk[it.id];
-  if (!z || !rk) return '<div class="dir"><p>위험을 계산하고 있어요.</p></div>' + bizBox(it);
+  if (!z || !rk) return '<div class="dir"><p>위험을 계산하고 있어요.</p></div>' + csBox(it, a) + bizBox(it);
   const RM = MODEL.riskM[z.c], X = Math.round(RM.X * 100);
   let h = '<div class="box"><h3>위험을 움직인 것<span>영향 큰 순</span></h3><ul class="fac">' + rk.con.slice(0, 5).map(c => '<li><span class="a ' + (c.c >= 0 ? 'up' : 'dn') + '">' + (c.c >= 0 ? '▲' : '▼') + '</span><span class="t">' + esc(c.t) + '</span><span class="v">' + esc(c.v || '') + '</span></li>').join('') + '</ul><p class="cap">▲ 위험을 올림 · ▼ 위험을 내림 · 오른쪽은 지금 상태</p></div>';
   const bs = btSum(z.c);
@@ -1729,7 +1731,7 @@ function whyTab(it, a) {
     + '<details><summary class="cap">기간별로 보기</summary><div class="scroll"><table><thead><tr><th>기간</th><th>그냥 들고 있기</th><th>적정 비중대로</th></tr></thead><tbody>' + bs.folds.map(f => '<tr><td>' + esc(f.from.slice(0, 4)) + '-' + esc(f.to.slice(2, 4)) + '</td><td>' + (f.EW.cagr * 100).toFixed(0) + '% / ' + pct(f.EW.mdd, 0) + '</td><td>' + (f[bs.key].cagr * 100).toFixed(0) + '% / ' + pct(f[bs.key].mdd, 0) + '</td></tr>').join('') + '</tbody></table></div><p class="cap">1년 수익 / 가장 큰 손실</p></details></div>';
   const fo = RM.cal.folds || [], tp = fo.filter(f => f.top != null);
   if (tp.length) h += '<div class="box"><h3>위험 계산이 맞았나</h3>' + kv('위험 높게 본 종목 (상위 20%)', X + '% 넘게 빠짐 ' + pP(tp.reduce((a2, f) => a2 + f.top, 0) / tp.length)) + kv('위험 낮게 본 종목 (하위 20%)', pP(tp.reduce((a2, f) => a2 + f.bot, 0) / tp.length)) + kv('평소', pP(RM.cal.all)) + '<p class="cap">' + fo.length + '번 시험 평균 · 맞히는 정도 ' + fo.map(f => f.auc.toFixed(2)).join(', ') + ' (0.5 찍기, 1 완벽)</p></div>';
-  return h + bizBox(it);
+  return h + csBox(it, a) + bizBox(it);
 }
 function holdBox(it, a, dr) {
   const h = S.hold[it.id], has = h && h.qty > 0, ccy = it.src === 'upbit' ? '원화' : '달러', inf = dr && dr.info, ed = S.holdEdit === it.id;
@@ -1756,6 +1758,38 @@ function bizOf(it) {
   return out;
 }
 const vsAvg = (v, m) => { const d = Math.round(v - m); return d > 0 ? '<span class="up">▲' + d + '</span>' : d < 0 ? '<span class="dn">▼' + (-d) + '</span>' : '같음'; };
+/* 차트 점수: 그날까지 가격으로 매긴 규칙 점수 + 과거 시험 결과 */
+function csOf(it, a) {
+  if (!a || !a.bars || a.bars.length < 210) return null;
+  const key = a.bars.length + '|' + a.bars[a.bars.length - 1].c; if (a._cs && a._cs.key === key) return a._cs.z;
+  const S = Model.chartSeries(a.bars), z = S[S.length - 1]; a._cs = { key, z }; return z;
+}
+function csTest(it, z) { const T = MODEL && MODEL.chartT && MODEL.chartT[isCoin(it) ? 'coin' : 'stock']; if (!T || !z) return null; const b = T.bins.find(x => z.score >= x.lo && z.score <= x.hi); return b ? { b, T } : null; }
+const csWorks = T => { if (!T || T.ic == null || T.ic < 0.02) return false; const F = T.folds.filter(f => f.hiB != null && f.loB != null); return F.length >= 2 && F.filter(f => f.hiB > f.loB).length * 3 >= F.length * 2; };
+function scoreBox(it, a) {
+  const bz = it.src === 'us' ? bizOf(it) : null, cs = csOf(it, a), t = csTest(it, cs), ne = it.src === 'us' ? nextEarn(it.id) : null;
+  if (!bz && !cs && !ne) return '';
+  let h = '<div class="box"><h3>점수<button class="tb" data-go="more">자세히</button></h3>';
+  if (bz) h += kv('기업 점수', '<b class="' + scCls(bz.bz.score) + '">' + bz.bz.score + '</b>' + (bz.avg != null ? ' · 평균 ' + Math.round(bz.avg) + ' ' + vsAvg(bz.bz.score, bz.avg) : ''));
+  if (cs) h += kv('차트 점수', '<b class="' + scCls(cs.score) + '">' + cs.score + '</b>' + (t && t.b.m12 ? ' · 이 점수대 1년 뒤 ' + upP(t.b.m12) + ' 오름' : ''));
+  if (bz && cs) h += kv('종합', '<b class="' + scCls(Math.round((bz.bz.score + cs.score) / 2)) + '">' + Math.round((bz.bz.score + cs.score) / 2) + '</b> <small class="sub">기업·차트 반반</small>');
+  if (t && !csWorks(t.T)) h += '<p class="cap" style="margin:4px 0 0">차트 점수는 과거 시험에서 앞으로 오를지와 거의 관계가 없었어요. 지금 차트 모양 참고용이에요.</p>';
+  return h + (ne ? kv('다음 실적 발표', esc(ne)) : '') + '</div>';
+}
+function csBox(it, a) {
+  const z = csOf(it, a); if (!z) return '';
+  const T = MODEL && MODEL.chartT && MODEL.chartT[isCoin(it) ? 'coin' : 'stock'];
+  let h = '<div class="box"><h3>차트 점수 <b class="' + scCls(z.score) + '">' + z.score + '</b><span>100점 만점</span></h3>';
+  h += z.parts.map(x => '<div class="kv2"><span>' + x.t + ' · ' + x.pt + '/' + x.max + '</span><b>' + esc(x.v) + '</b></div>').join('');
+  if (T) {
+    const ok = csWorks(T), all = T.all.m12;
+    h += '<p class="sub" style="margin-top:12px">과거에 이 점수였던 ' + (isCoin(it) ? '코인' : '종목') + '들 (' + (isCoin(it) ? '2020' : '2014') + '년부터)</p><table class="bt"><tr><th>점수</th><th>1년 뒤 오른 비율</th><th>다른 종목보다 나음</th></tr>'
+      + T.bins.map(b => '<tr' + (z.score >= b.lo && z.score <= b.hi ? ' class="me"' : '') + '><td>' + b.lo + '-' + b.hi + '</td><td>' + upP(b.m12) + (b.m12 ? ' · ' + sgn(b.m12.med) : '') + '</td><td>' + (b.beat12 != null ? Math.round(b.beat12 * 100) + '%' : '-') + '</td></tr>').join('')
+      + '<tr><td>전체</td><td>' + upP(all) + (all ? ' · ' + sgn(all.med) : '') + '</td><td>50%</td></tr></table>'
+      + '<p class="cap">' + (ok ? '점수가 높을수록 다른 종목보다 나은 편이었어요. 다만 차이는 크지 않아요.' : '점수가 높아도 다른 종목보다 낫지 않았어요. 앞으로 오를지 맞히는 점수는 아니고, 지금 차트 모양을 숫자로 요약한 거예요.') + ' 진하게 표시한 줄이 지금 점수대예요.</p>';
+  }
+  return h + '</div>';
+}
 function bizMini(it) {
   if (it.src !== 'us') return '';
   const z = bizOf(it), ne = nextEarn(it.id);
